@@ -6,7 +6,7 @@ const runActions = (page: Page) => page.getByRole('complementary', { name: 'Run 
 test('the example catalog filters by topic and browser Back restores the search', async ({ page }) => {
   await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'See Python step by step.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'See your code run.' })).toBeVisible();
   await page.getByRole('button', { name: 'Graphs and trees', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Filter examples' }).fill('queue');
   await expect(page.locator('.catalog-card')).toHaveCount(1);
@@ -35,7 +35,7 @@ test('the example catalog filters by topic and browser Back restores the search'
   await expect(page.locator('[data-scene="backtracking"]')).toBeVisible();
 });
 
-test('prediction reveals the next actual event and Inspect keeps the same step', async ({ page }) => {
+test('prediction reveals the next actual event and Visualize keeps the same step', async ({ page }) => {
   await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
   await page.goto('/#watch');
   await page.getByRole('button', { name: 'Next event' }).click();
@@ -45,7 +45,7 @@ test('prediction reveals the next actual event and Inspect keeps the same step',
   await page.getByRole('button', { name: 'They swap' }).click();
   await expect(page.getByText('Correct', { exact: true })).toBeVisible();
   await expect(page.locator('.watch-caption')).toHaveText('Swap 5 and 2.');
-  await page.locator('header').getByRole('button', { name: 'Inspect', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: 'Visualize', exact: true }).click();
   const slider = page.getByRole('slider', { name: 'Playback step' });
   const current = Number(await slider.inputValue());
   await page.getByRole('button', { name: 'Next step', exact: true }).click();
@@ -59,11 +59,11 @@ test('Custom code shows output and orders its run actions and protects the draft
   await page.goto('/#write');
   const editor = page.getByLabel('Python code', { exact: true });
   const actions = page.getByRole('complementary', { name: 'Run your Python' });
-  await expect(actions.getByRole('button')).toHaveText(['Run code', 'Inspect fullscreen', 'Inspect', 'Watch']);
+  await expect(actions.getByRole('button')).toHaveText(['Run code', 'Visualize in full screen', 'Visualize', 'Watch']);
   for (const action of await actions.getByRole('button').all()) await expect(action).toBeDisabled();
-  await expect(page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button')).toHaveText(['Examples', 'Custom code', 'Inspect', 'Inspect fullscreen', 'Watch']);
+  await expect(page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button')).toHaveText(['Examples', 'Custom code']);
   await editor.fill('print("draft")');
-  await expect(actions.getByRole('button', { name: 'Inspect', exact: true })).toBeEnabled();
+  await expect(actions.getByRole('button', { name: 'Visualize', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Examples', exact: true }).click();
   await page.getByRole('button', { name: 'Open Bubble sort code' }).click();
   await expect(page).toHaveURL(/#write\?example=Bubble%20sort$/);
@@ -71,7 +71,7 @@ test('Custom code shows output and orders its run actions and protects the draft
   await actions.getByRole('button', { name: 'Run code', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Output', exact: true })).toContainText('[1, 2, 5, 6, 9]');
   await expect(page).toHaveURL(/#write\?example=Bubble%20sort$/);
-  await runActions(page).getByRole('button', { name: 'Inspect', exact: true }).click();
+  await runActions(page).getByRole('button', { name: 'Visualize', exact: true }).click();
   const edit = page.getByRole('button', { name: 'Edit a copy' });
   await edit.click();
   await expect(page.getByRole('dialog', { name: 'Replace your draft?' })).toBeVisible();
@@ -91,7 +91,7 @@ test('Custom code shows output and orders its run actions and protects the draft
   await expect(editor).toContainText('arr = [5, 2, 9, 1, 6]');
 });
 
-test('compact Watch opens the matching window in Inspect and keeps the return path', async ({ page }) => {
+test('compact Watch opens the matching window in Visualize and keeps the return path', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 760 });
   await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
   await page.goto('/');
@@ -106,10 +106,105 @@ test('compact Watch opens the matching window in Inspect and keeps the return pa
   await openWatchOptions(page);
   await expect(page.getByRole('link', { name: 'Back to examples' })).toBeVisible();
   await openWatchOptions(page);
-  await page.getByRole('button', { name: 'Inspect this step' }).click();
-  await expect(page.getByRole('button', { name: 'Visualize', exact: true })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Visualize this step' }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace sections' }).getByRole('button', { name: 'Visualize', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#stage [data-in-window] code')).toHaveText('2');
   await expect(page.locator('#stage .row[data-bars]')).toBeVisible();
   await expect(page.locator('#stage .summary-card')).toHaveCount(0);
   await expect(page.locator('#stage').getByRole('button', { name: 'Drag card to reorder' })).toBeHidden();
+});
+
+test('the visual picker suggests Python bindings and skips imports, callables and references', async ({ page }) => {
+  await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.goto('/#write');
+  await page.getByRole('textbox', { name: 'Python code' }).fill(`from collections import defaultdict
+n, m = map(int, input().split())
+graph = defaultdict(list)
+for _ in range(m):
+    u, v = map(int, input().split())
+    graph[u].append(v)
+
+def dfs(node, start=initial):
+    for neighbor in graph[node]:
+        if (end := neighbor):
+            print(end)
+`);
+  await runActions(page).locator('.visual-picker summary').click();
+  const variables = page.getByRole('group', { name: 'Variables in your code' });
+  await expect(variables.locator('code')).toHaveText(['n', 'm', 'graph', 'u', 'v', 'node', 'start', 'neighbor', 'end']);
+});
+
+test('the Custom code console shares the workspace and keeps its split size', async ({ page }) => {
+  await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/#write');
+  const splitter = page.getByRole('separator', { name: 'Resize editor and console' });
+  const original = (await splitter.boundingBox())!.x;
+  await splitter.press('ArrowLeft');
+  await expect.poll(async () => (await splitter.boundingBox())!.x).toBeLessThan(original - 15);
+  const resized = (await splitter.boundingBox())!.x;
+  await page.reload();
+  await expect.poll(async () => Math.abs((await splitter.boundingBox())!.x - resized)).toBeLessThan(5);
+
+  const picker = runActions(page).locator('.visual-picker summary');
+  await picker.click();
+  await expect(runActions(page).getByRole('group', { name: 'Variables in your code' })).toBeVisible();
+  await picker.press('Escape');
+  await expect(runActions(page).getByRole('group', { name: 'Variables in your code' })).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect(splitter).toBeHidden();
+  const editor = await page.getByRole('region', { name: 'Code editor' }).boundingBox();
+  const output = await page.getByRole('region', { name: 'Output', exact: true }).boundingBox();
+  expect(output!.y).toBeGreaterThanOrEqual(editor!.y + editor!.height - 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('program input and a pre-run visual selection work in both players', async ({ page }) => {
+  await page.goto('/#write');
+  await page.getByRole('textbox', { name: 'Python code' }).fill(`def sum_input(nums):
+    total = sum(nums)
+    return total
+
+print("Add two numbers")
+first = int(input("First: "))
+second = int(input("Second: "))
+values = [first, second]
+ignored = [100, 200]
+total = sum_input(values)
+print(total)`);
+  await runActions(page).locator('.visual-picker summary').click();
+  await page.getByRole('checkbox', { name: 'values', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'total', exact: true }).check();
+  await runActions(page).getByRole('button', { name: 'Run code', exact: true }).click();
+  const output = page.getByRole('region', { name: 'Output', exact: true });
+  const stdin = output.getByRole('textbox', { name: 'Terminal input' });
+  await expect(stdin).toBeFocused({ timeout: 90000 });
+  await expect(output.locator('pre')).toHaveText('Add two numbers\nFirst:');
+  await stdin.fill('3');
+  await stdin.press('Enter');
+  await expect(output.locator('pre')).toHaveText('Add two numbers\nFirst: 3\nSecond:');
+  await stdin.fill('4');
+  await output.getByRole('button', { name: 'Send' }).click();
+  await expect(output.locator('pre')).toHaveText('Add two numbers\nFirst: 3\nSecond: 4\n7');
+  await expect(stdin).toBeHidden();
+  await runActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
+  await expect(stdin).toBeFocused({ timeout: 90000 });
+  await stdin.fill('3');
+  await stdin.press('Enter');
+  await expect(output.locator('pre')).toContainText('Second:');
+  await stdin.fill('4');
+  await stdin.press('Enter');
+  const watch = page.getByRole('main', { name: 'Algorithm player' });
+  await expect(watch).toBeVisible({ timeout: 90000 });
+  await watch.getByRole('slider').press('End');
+  await expect(watch.getByRole('region', { name: 'values', exact: true })).toContainText('3');
+  await expect(watch.locator('.selected-values dd')).toHaveText('7');
+  await expect(watch.getByRole('region', { name: 'ignored' })).toHaveCount(0);
+  await watch.getByRole('tab', { name: 'Call tree' }).click();
+  await expect(watch.getByRole('img', { name: 'Call tree' })).toBeVisible();
+  await expect(watch.getByRole('region', { name: 'values', exact: true })).toBeHidden();
+  await page.locator('header').getByRole('button', { name: 'Visualize', exact: true }).click();
+  await expect(page.locator('#stage .hd')).toContainText('values');
+  await expect(page.locator('#stage .hd')).toHaveCount(1);
 });

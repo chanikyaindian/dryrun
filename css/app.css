@@ -28,9 +28,9 @@ svg { flex-shrink: 0; }
 .app-shell.navbar-hidden.is-inspect { grid-template-rows: minmax(0, 1fr) auto; }
 .app-shell.navbar-hidden:is(.is-library, .is-interview, .is-writing, .is-watching) { grid-template-rows: minmax(0, 1fr); }
 .navbar-restore.icon-button { position: absolute; z-index: 4; inset-block-start: 12px; inset-inline-end: 4px; width: 30px; min-height: 34px; background: var(--surface); border-color: var(--line); }
-.topbar { min-height: 66px; padding: 10px clamp(14px, 4vw, 62px); display: flex; justify-content: space-between; align-items: center; gap: 14px; border-bottom: 1px solid var(--line); background: var(--surface); z-index: 3; }
+.topbar { min-height: 56px; padding: 8px clamp(12px, 3vw, 40px); display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); background: var(--surface); z-index: 3; }
 .identity, .top-actions, .pane-title, .stage-actions, .transport { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); }
+.brand-icon { display: grid; place-items: center; width: 29px; height: 29px; border-radius: 5px; background: var(--accent); color: var(--accent-ink); }
 .brand-icon svg { width: 21px; height: 21px; }
 .identity h1 { margin: 0; font-size: 27px; letter-spacing: -.082em; line-height: .9; font-weight: 720; }
 .identity h1 span { color: var(--accent); }
@@ -62,7 +62,7 @@ svg { flex-shrink: 0; }
 .presets button svg { width: 14px; }
 .view-options { padding: 3px 0 7px; border: 0; margin: 0; min-width: 0; }
 .view-options legend { padding: 0; color: var(--subtle); font-size: 11px; font-weight: 650; }
-.view-options label, .live-run { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.view-options label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
 .view-options label { padding: 5px 0; }
 input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; height: 15px; }
 .advanced { border-top: 1px solid var(--line); padding: 7px 0; }
@@ -72,14 +72,13 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; he
 .workspace-tabs { display: none; }
 .workspace { min-height: 0; min-width: 0; padding: 14px clamp(12px, 3vw, 43px); position: relative; }
 .workspace-group, .results-group { height: 100%; width: 100%; }
-.pane { min-height: 0; min-width: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.pane { min-height: 0; min-width: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: 6px; background: var(--surface); }
 .pane-header { display: flex; min-height: 47px; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
 .pane-title { gap: 8px; }
 .pane-title svg { width: 16px; height: 16px; color: var(--accent); }
 .pane-title h2 { margin: 0; font-weight: 690; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { display: inline-flex; align-items: center; border-radius: 5px; background: var(--panel-soft); color: var(--mu); padding: 2px 6px; font-size: 10px; font-weight: 640; white-space: nowrap; }
 .badge.success { color: var(--accent); background: var(--accent-soft); }
-.live-run { color: var(--mu); white-space: nowrap; font-size: 12px; }
 .python-editor { flex: 1; min-height: 0; background: var(--editor); }
 .editor-footer { display: flex; justify-content: space-between; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--mu); font-size: 11px; }
 .editor-error, .run-message { padding: 7px 12px; border-bottom: 1px solid var(--line); color: var(--mu); font-size: 12px; overflow-wrap: anywhere; }
@@ -136,7 +135,7 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; he
 .empty-visual { flex: 1; min-height: 0; display: grid; place-content: center; justify-items: center; text-align: center; color: var(--mu); padding: 10px; }
 .empty-visual p { font-weight: 650; color: var(--ink); margin: 6px 0 0; }
 .empty-visual span { font-size: 12px; }
-.visual-stage .obj { position: relative; flex: 0 0 auto; background: var(--surface); padding: 11px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.visual-stage .obj { position: relative; flex: 0 0 auto; background: var(--surface); padding: 11px 12px; border: 0; border-radius: 5px; }
 .visual-stage .obj .hd { padding-right: 118px; font-weight: 630; margin-bottom: 10px; }
 .visual-stage .obj[data-zoomable] .hd { padding-right: 218px; }
 .visual-stage .obj[data-draggable] .hd { cursor: grab; touch-action: none; }
@@ -187,6 +186,20 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; he
 .legend span:nth-child(2) i { background: var(--accent); }
 .legend span:nth-child(3) i { background: transparent; border: 1px dashed var(--accent); }
 .visualization:has(.single-card .topic-array-key) > .legend { display: none; }
+.visual-stage.void[data-selection="waiting"]::before { content: 'Selected values appear when your code creates them.'; }
+.visual-stage.void[data-selection="empty"]::before { content: 'Choose variables under View.'; }
+.playback-views { display: flex; flex-wrap: wrap; gap: 4px; }
+.playback-views button { background: transparent; color: var(--mu); border: 0; border-radius: 5px; padding: 6px 9px; min-height: 31px; font-weight: 620; }
+.playback-views button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+.playback-views button:hover { color: var(--accent); }
+.call-tree-panel { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; width: 100%; padding: 8px; background: var(--surface); border-radius: 6px; }
+.call-tree-panel .call-window { flex: 1; min-height: 0; width: 100%; height: 100%; }
+.tree-controls { display: flex; gap: 4px; flex-wrap: wrap; padding-block-start: 6px; }
+.tree-controls button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.selected-values { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 8px; min-width: 0; }
+.selected-values > div { max-width: 100%; border-radius: 4px; background: var(--surface); padding: 6px 10px; overflow-wrap: anywhere; }
+.selected-values dt { color: var(--mu); font-size: 12px; }
+.selected-values dd { margin: 3px 0 0; }
 .clear-focus { max-width: 135px; overflow: hidden; text-overflow: ellipsis; }
 
 .inspector-header { padding-top: 0; padding-bottom: 0; min-height: 40px; }

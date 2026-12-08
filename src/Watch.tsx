@@ -10,7 +10,8 @@ import { decisionLocation } from './backtracking';
 import { TopicPanel } from './TopicPanel';
 import type { TopicEvent } from './topicModel';
 import { narrateStep } from './stepNarration';
-import { CallTree } from './CallTree';
+import { CallTreePanel, PlaybackTabs, pickedValues, type PlaybackView } from './PlaybackViews';
+import { VisualPicker, type VisualSelection } from './VisualPicker';
 import { VariableSnapshot } from './VariableSnapshot';
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -199,7 +200,7 @@ function ValueScene({ replay, scene, step, beat, moving, speed }: { replay: Repl
   if (!value) {
     const entries = Object.entries(step.F.at(-1)?.v ?? {}).filter(([, value]) => isAtom(value)).slice(0, 10);
     if (entries.length) return <TopicPanel view={{ facts: entries.map(([key, value]) => [key, rp(step.H, value)]) }} />;
-    return <div className="scene-empty">{step.error ?? (step.out ? <pre>{step.out}</pre> : 'Follow execution or open Inspect for line-by-line state.')}</div>;
+    return <div className="scene-empty">{step.error ?? (step.out ? <pre>{step.out}</pre> : 'Follow execution or open Visualize for line-by-line state.')}</div>;
   }
   const rows = matrixRows(value, step);
   if (rows) {
@@ -348,15 +349,16 @@ type Props = {
   onExamples: () => void;
   onPause: () => void;
   onInspect: (output?: boolean) => void;
-  showTree: boolean; showStack: boolean; desktop: boolean;
+  showStack: boolean; desktop: boolean;
+  selection: VisualSelection; onSelection: (selection: VisualSelection) => void;
   showVariables: boolean;
   pinned: ReadonlyMap<string, string>; onPin: (id: string, name: string) => void;
   hiddenVariables: ReadonlySet<string>; onHideVariable: (name: string) => void; onRestoreVariables: () => void;
-  onTree: () => void; onStack: () => void; onVariables: () => void;
+  onStack: () => void; onVariables: () => void;
 };
 
 export function Watch({ active, replay, index, playing, motion, speed, onMove, onSeek, onPlay, onFullscreen, onSpeed, onWrite, onInterview, onExamples,
-  onPause, onInspect, allSteps, onDetail, showTree, showStack, showVariables, pinned, onPin, hiddenVariables, onHideVariable, onRestoreVariables, desktop, onTree, onStack, onVariables }: Props) {
+  onPause, onInspect, allSteps, onDetail, showStack, showVariables, pinned, onPin, hiddenVariables, onHideVariable, onRestoreVariables, desktop, onStack, onVariables, selection, onSelection }: Props) {
   const surface = useRef<HTMLElement>(null);
   const settings = useRef<HTMLDetailsElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
@@ -365,6 +367,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
   const [full, setFull] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [fitTree, setFitTree] = useState(true);
+  const [view, setView] = useState<PlaybackView>('visuals');
   const beats = replay?.watch.beats ?? [];
   const lines = useMemo(() => replay?.source.code.split('\n') ?? [], [replay]);
   const scene = replay?.watch.scene;
@@ -403,9 +406,15 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     : beat?.kind === 'output' ? 'Output' : done && step?.done ? 'Finished' : allSteps ? 'Execution step' : 'Playback';
   const sourceLine = cue?.line ?? (beat && ['compare', 'swap', 'bounds', 'probe', 'write', 'enqueue', 'dequeue', 'link'].includes(beat.kind)
     ? replay?.steps[index - 1]?.l : allSteps ? replay?.steps[index - 1]?.l : undefined);
-  const hasTree = Boolean(replay?.watch.calls.length);
-  const showingTree = hasTree && showTree;
-  const canZoom = scene?.kind === 'graph' || showingTree;
+  const showingTree = view === 'calls';
+  const canZoom = !showingTree && selection === null && scene?.kind === 'graph';
+  const picked = useMemo(() => pickedValues(step, selection), [step, selection]);
+  const scalars = picked.filter(([, value]) => !(value && typeof value === 'object' && (value.r || value.f)));
+  const selected = new Map<string, string>();
+  for (const [name, value] of picked) {
+    if (value && typeof value === 'object' && value.r) selected.set(String(value.r), name);
+  }
+  if (full) for (const [id, name] of pinned) if (selection !== null || id !== scene?.id) selected.set(id, name);
   const processed = scene?.kind === 'graph' ? beats.slice(0, position + 1).filter(event => event.kind === 'dequeue').map(event => event.node) : [];
   const leave = () => {
     settings.current?.removeAttribute('open');
@@ -432,7 +441,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
       else void document.exitFullscreen().catch(() => {});
     }).catch(() => {});
   };
-  useEffect(() => { setZoom(1); setFitTree(true); }, [replay?.id]);
+  useEffect(() => { setZoom(1); setFitTree(true); setView('visuals'); }, [replay?.id]);
   useEffect(() => {
     if (!active) {
       settings.current?.removeAttribute('open');
@@ -482,47 +491,49 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
   return <main className={'watch-player' + (full ? ' watch-fullscreen' : '')} ref={surface} hidden={!active}
     tabIndex={-1} role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label="Algorithm player"
     data-sidebar={showVariables || showStack || undefined}>
-    <div className="watch-canvas" data-scene={scene?.kind} data-moving={motion}>
+    <div className="watch-canvas" data-scene={scene?.kind} data-moving={motion} data-view={view}>
       <div className="scene-body">
         <div className="watch-step-panel">
           <h2 className="sr-only">{title}</h2>
+          <PlaybackTabs id="watch-view" view={view} onChange={setView} />
           {caption}
         </div>
-        <div className="scene-stack">
-          {!replay || !scene || !sceneStep ? <p className="scene-empty">Run Python code to start playback.</p> :
+        {showingTree ? <CallTreePanel id="watch-view" replay={replay} index={index} motion={motion} speed={speed} fit={fitTree} onFit={setFitTree} beat={beat} /> :
+        <div className="scene-stack" id="watch-view-visuals-panel" role="tabpanel" aria-labelledby="watch-view-visuals">
+          {selection !== null ? scalars.length && step ? <dl className="selected-values">{scalars.map(([name, value]) =>
+            <div key={name}><dt>{name}</dt><dd><code>{rp(step.H, value)}</code></dd></div>)}</dl> : !selected.size &&
+              <p className="scene-empty">{selection.length ? 'Selected values appear when your code creates them.' : 'Choose variables in Playback options.'}</p> :
+            !replay || !scene || !sceneStep ? <p className="scene-empty">Run Python code to start playback.</p> :
             scene.kind === 'array' || scene.kind === 'search' ? <ArrayScene replay={replay} step={sceneStep} beat={beat} moving={motion} speed={speed} /> :
             scene.kind === 'queue' ? <QueueScene queue={sceneStep.H[scene.id!]?.v ?? []} beat={beat} step={sceneStep} moving={motion} speed={speed} /> :
             scene.kind === 'graph' ? <GraphScene scene={scene} step={sceneStep} current={replay.watch.currentNodes.get(index)} processed={processed} beat={beat} moving={motion} speed={speed} zoom={zoom} /> :
             scene.kind === 'linked' ? <LinkedScene scene={scene} step={sceneStep} beat={beat} moving={motion} speed={speed} /> :
             model ? <div className="decision-lesson">
               <DecisionState model={model} index={index} decision={beat?.decision} moving={motion} />
-              {showingTree && <div className="decision-tree"><h3>Call tree</h3><CallTree replay={replay} index={index} beat={beat} moving={motion} speed={speed} zoom={zoom} fit={fitTree} /></div>}
             </div> :
             topicView ? <div className="decision-lesson">
-              {showingTree ? <div className="decision-tree"><h3>Call tree</h3><CallTree replay={replay} index={index} beat={beat} moving={motion} speed={speed} zoom={zoom} fit={fitTree} /></div> : <>
                 {scene.nodeClass && <LinkedScene scene={scene} step={sceneStep} beat={beat} moving={motion} speed={speed}
                   pointers={topicView.nodePointers} changes={topicCue?.nodeLinks} />}
                 {topicReady ? <TopicPanel view={topicView} cue={topicCue} motion={motion} speed={speed} showKey /> :
                   <p className="scene-empty">The visual state appears as the program creates values.</p>}
-              </>}
-            </div> : scene.kind === 'recursion' ? showingTree ? <CallTree replay={replay} index={index} beat={beat} moving={motion} speed={speed} zoom={zoom} fit={fitTree} />
-              : <p className="scene-empty">Call tree hidden. The current operation is shown alongside playback.</p> :
+            </div> : scene.kind === 'recursion' ?
+              <p className="scene-empty">Open Call tree to follow function calls and returns.</p> :
             <ValueScene replay={replay} scene={scene} step={sceneStep} beat={beat} moving={motion} speed={speed} />}
-          {full && replay && step && [...pinned].filter(([id]) => id !== scene?.id).map(([id, name]) => {
+          {replay && step && [...selected].map(([id, name]) => {
             const object = step.H[id];
-            const pinnedScene: Scene = { kind: 'value', id, name };
-            return <section key={id} className="pinned-visual" aria-label={`Pinned ${name}`}>
-              <header><h3>{name}</h3><button className="button neutral compact" type="button" onClick={() => onPin(id, name)}>Unpin</button></header>
+            const pinnedScene: Scene = scene?.id === id ? { ...scene, name } : { kind: 'value', id, name };
+            return <section key={id} className="pinned-visual" aria-label={pinned.has(id) ? `Pinned ${name}` : name}>
+              <header><h3>{name}</h3>{pinned.has(id) && <button className="button neutral compact" type="button" onClick={() => onPin(id, name)}>Unpin</button>}</header>
               {!object ? <p className="scene-empty">This value is out of scope at this step.</p> :
                 object.label === 'deque' ? <QueueScene queue={object.v} step={step} moving={motion} speed={speed} /> :
                 object.k === 'o' && object.c && object.v.some(entry => Array.isArray(entry) && ['next', 'left', 'right'].includes(entry[0])) ?
                   <LinkedScene scene={{ ...pinnedScene, kind: 'linked', nodeClass: object.c }} step={step} moving={motion} speed={speed} /> :
                 ['l', 't'].includes(object.k) && object.v.every(isAtom) ?
-                  <ArrayScene replay={replay} scene={pinnedScene} step={step} moving={motion} speed={speed} /> :
+                  <ArrayScene replay={replay} scene={pinnedScene} step={step} beat={scene?.id === id ? beat : undefined} moving={motion} speed={speed} /> :
                   <ValueScene replay={replay} scene={pinnedScene} step={step} moving={motion} speed={speed} />}
             </section>;
           })}
-        </div>
+        </div>}
       </div>
     </div>
     {(showVariables || showStack) && <aside className="watch-sidebar" aria-label="Playback state">
@@ -560,15 +571,8 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
           <option value={1000}>Slow</option><option value={560}>Normal</option><option value={240}>Fast</option>
         </select>
         {canZoom && <div className="watch-zoom">
-          {showingTree && <button type="button" className="watch-tree-action" aria-label="Fit tree" aria-pressed={fitTree}
-            onClick={() => { setFitTree(true); setZoom(1); }}>Fit</button>}
-          {showingTree && <button type="button" className="watch-tree-action" aria-label="Follow active call" aria-pressed={!fitTree}
-            onClick={() => { setFitTree(false); setZoom(1); }}>Follow</button>}
           <button type="button" className="watch-icon" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .25))}><Minus /></button>
-          <button type="button" className="watch-icon" aria-label="Zoom in" disabled={zoom >= 2} onClick={() => {
-            if (showingTree) setFitTree(false);
-            setZoom(value => Math.min(2, value + .25));
-          }}><Plus /></button>
+          <button type="button" className="watch-icon" aria-label="Zoom in" disabled={zoom >= 2} onClick={() => setZoom(value => Math.min(2, value + .25))}><Plus /></button>
         </div>}
         <button type="button" className="watch-icon fullscreen-variable-toggle" aria-label="Show variables" title="Show variables"
           disabled={!step} aria-pressed={showVariables} aria-controls={showVariables ? 'watch-variables' : undefined}
@@ -581,9 +585,9 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
         }}>
           <summary className="watch-icon" role="button" aria-label="Playback options" title="Playback options"><Settings2 /></summary>
           <div className="watch-view-menu">
-            {replay && <button type="button" className="button neutral compact" onClick={() => { if (full) leave(); onInspect(); }}><ListTree />Inspect this step</button>}
+            {replay && <button type="button" className="button neutral compact" onClick={() => { if (full) leave(); onInspect(); }}><ListTree />Visualize this step</button>}
             {canOpenOutput && <button type="button" className="button neutral compact" onClick={() => { if (full) leave(); onInspect(true); }}>View output</button>}
-            {hasTree && <label><input type="checkbox" checked={showTree} onChange={onTree} />Call tree</label>}
+            {replay && <VisualPicker source={replay.source.code} selection={selection} onChange={onSelection} />}
             <label><input type="checkbox" checked={showStack} onChange={onStack} />Call stack</label>
             {!full && replay && !allSteps && <Prediction key={replay.id} replay={replay} index={index} onPause={onPause} onReveal={() => onMove(1)} />}
             {replay && replay.source.key !== 'my-code' && <a className="button neutral compact" href={replay.source.key.startsWith('interview:') ? '#interview' : '#library'}

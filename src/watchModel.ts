@@ -281,7 +281,7 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
     : generic ? { kind: generic.flat ? 'array' : generic.grid ? 'grid' : 'value', id: generic.id, name: generic.name, fallback: true, shape: shape === 'points' || shape === 'iv' ? shape : undefined }
     : { kind: 'value', name: 'Execution' };
 
-  const callForest: CallNode[] = scene.kind === 'recursion' || backtracking || (lesson && recursive) ? buildCallForest(calls) : [];
+  const callForest: CallNode[] = buildCallForest(calls);
   const returnLabels = new Map<string, string>();
   for (const node of callForest) if (node.rv) {
     const key = node.end + ':' + node.rv;
@@ -477,7 +477,7 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
     else if (step.handled) action = { kind: 'error', label: 'Handled ' + step.handled + '.' };
     else if (step.out !== (previous?.out ?? '')) {
       const output = step.out.slice(previous?.out.length ?? 0).trim();
-      if (!action) action = { kind: 'output', label: backtracking ? 'Printed output is ready in Inspect.' :
+      if (!action) action = { kind: 'output', label: backtracking ? 'Printed output is ready in Visualize.' :
         output ? 'Output · ' + (output.length > 160 ? output.slice(0, 159) + '…' : output) : 'Output changed.' };
     }
     else if (step.done && !action) action = { kind: 'finish', label: 'Execution complete.' };

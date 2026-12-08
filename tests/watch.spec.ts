@@ -5,7 +5,7 @@ import { SAMPLES } from '../js/samples.js';
 const player = (page: Page) => page.locator('.watch-player');
 const timeline = (page: Page) => page.getByRole('slider', { name: 'Watch event' });
 const next = (page: Page) => player(page).getByRole('button', { name: 'Next event' });
-const inspect = (page: Page) => page.locator('header').getByRole('button', { name: 'Inspect', exact: true });
+const inspect = (page: Page) => page.locator('header').getByRole('button', { name: 'Visualize', exact: true });
 async function openExample(page: Page, name: string) {
   await page.locator('header').getByRole('button', { name: name === 'My code' ? 'Custom code' : 'Examples', exact: true }).click();
   if (name !== 'My code') {
@@ -28,7 +28,7 @@ async function findBeat(page: Page, text: RegExp) {
   }
   await expect(caption).toHaveText(text);
 }
-test('string reversal shows every prepended character in Watch and Inspect', async ({ page }) => {
+test('string reversal shows every prepended character in Watch and Visualize', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/#write');
   await custom(page, `def reverse_string(s):
@@ -53,7 +53,7 @@ print(reverse_string("hello"))  # Output: "olleh"`);
   await timeline(page).press('End');
   await expect(result(canvas).locator('code')).toHaveText([... 'olleh']);
   await openWatchOptions(page);
-  await player(page).getByRole('button', { name: 'Inspect this step' }).click();
+  await player(page).getByRole('button', { name: 'Visualize this step' }).click();
   const stage = page.locator('#stage');
   await expect(result(stage).locator('code')).toHaveText([... 'olleh']);
   await page.getByRole('slider', { name: 'Playback step' }).press('Home');
@@ -62,7 +62,7 @@ print(reverse_string("hello"))  # Output: "olleh"`);
   await expect(result(stage).locator('[data-active="true"] code')).toHaveText('h');
 });
 
-test('compact Inspect highlights characters appended with +=', async ({ page }) => {
+test('compact Visualize highlights characters appended with +=', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 760 });
   await page.goto('/#write');
   await page.getByLabel('Python code', { exact: true }).fill(`text = "😀a"
@@ -70,7 +70,7 @@ built = ""
 for letter in text:
     built += letter
 print(built)`);
-  await page.getByRole('complementary', { name: 'Run your Python' }).getByRole('button', { name: 'Inspect', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Run your Python' }).getByRole('button', { name: 'Visualize', exact: true }).click();
   const slider = page.getByRole('slider', { name: 'Playback step' });
   await expect(slider).toBeVisible({ timeout: 90000 });
   const stage = page.locator('#stage');
@@ -140,8 +140,8 @@ print(total)`);
   await expect(watchFull.getByRole('region', { name: 'Pinned lookup' })).toBeHidden();
   await watchFull.getByRole('button', { name: 'Exit fullscreen' }).click();
 
-  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Inspect fullscreen', exact: true }).click();
-  const inspectFull = page.getByRole('dialog', { name: 'Inspect fullscreen' });
+  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Visualize in full screen', exact: true }).click();
+  const inspectFull = page.getByRole('dialog', { name: 'Visualize in full screen' });
   await expect(inspectFull.locator('#stage .row[data-bars]')).toBeVisible();
   await inspectFull.getByRole('button', { name: 'Show variables', exact: true }).click();
   const inspectPin = inspectFull.getByRole('button', { name: 'Pin lookup to canvas', exact: true });
@@ -190,7 +190,7 @@ print(values)`);
   await next(page).click();
   await expect(canvas.getByRole('region', { name: 'arr', exact: true }).locator('[data-active="true"] code')).toHaveText('1');
   await openWatchOptions(page);
-  await player(page).getByRole('button', { name: 'Inspect this step' }).click();
+  await player(page).getByRole('button', { name: 'Visualize this step' }).click();
   const stage = page.locator('#stage');
   await expect(stage.locator('.row[data-bars]')).toHaveCount(3);
   await expect(stage.locator('.summary-card')).toHaveCount(0);
@@ -200,7 +200,7 @@ print(values)`);
   await expect(canvas.getByRole('region', { name: 'arr', exact: true }).locator('code')).toHaveText(['1', '2', '3', '4']);
 });
 
-test('default Watch hides debugging chrome and Inspect opens at the same line', async ({ page }) => {
+test('default Watch hides debugging chrome and Visualize opens at the same line', async ({ page }) => {
   await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
   await page.goto('/#watch');
   await expect(player(page).locator('[data-scene="array"]')).toBeVisible();
@@ -358,6 +358,7 @@ test('long recursive Watch fits every edge and can follow calls at readable size
     return height(n - 1) + height(n - 2)
 
 print(height(9))`);
+  await player(page).getByRole('tab', { name: 'Call tree' }).click();
   const tree = player(page).getByRole('img', { name: 'Call tree' });
   const activeCall = tree.locator('.watch-call[data-active="true"]');
   const labels = tree.locator('.watch-call');
@@ -406,12 +407,13 @@ test('desktop backtracking connects the first save and undo to the raw trace', a
   await expect(saved.locator('li')).toHaveText('[1, 2, 3]');
   await expect(candidates.locator('[data-used="false"]')).toHaveText('3Available');
 
-  await openWatchOptions(page);
-  await surface.getByRole('checkbox', { name: 'Call tree' }).check();
+  await surface.getByRole('tab', { name: 'Call tree' }).click();
+  await expect(currentPath).toBeHidden();
   await expect(tree.locator('.watch-call text')).toContainText(['[1, 2]']);
+  await openWatchOptions(page);
   await surface.getByRole('checkbox', { name: 'Call stack' }).check();
   await expect(surface.getByRole('list', { name: 'Call stack' })).toBeVisible();
-  await surface.getByRole('checkbox', { name: 'Call tree' }).uncheck();
+  await surface.getByRole('tab', { name: 'Visualization' }).click();
   await expect(tree).toHaveCount(0);
 
   await surface.getByRole('button', { name: 'Fullscreen', exact: true }).click();
@@ -421,7 +423,7 @@ test('desktop backtracking connects the first save and undo to the raw trace', a
   await page.keyboard.press('Escape');
   await expect(surface.getByRole('button', { name: 'Fullscreen', exact: true })).toBeFocused();
   await openWatchOptions(page);
-  await surface.getByRole('button', { name: 'Inspect this step' }).click();
+  await surface.getByRole('button', { name: 'Visualize this step' }).click();
   await expect(page.getByRole('slider', { name: 'Playback step' })).toHaveValue('39');
   await expect(page.locator('.step-note')).toContainText('Undo 3 and make it available again.');
   await expect(page.locator('.cm-execution-gutter')).toHaveCount(0);

@@ -1,10 +1,10 @@
 import { drawList, drawCard, drawGraph, isNode, graphCard, resetGraph } from './basic.js';
-import { isHeap, kind, drawPoints, drawBits, drawNet, drawGrid, drawIv, heapTree, drawCT, callCard, resetCalls } from './structures.js';
+import { isHeap, kind, drawPoints, drawBits, drawNet, drawGrid, drawIv, heapTree } from './structures.js';
 
 const objs = new Map();
 
-export function drawStage(wrap, step, frame, index, previous, lastViewed, {
-  views, roles, topics, tree, speed, focus, relevance, indexNames, scene, withSummary, showSupporting, nativeArrays, pinned, omitNames = /** @type {string[]} */ ([]), omitReference = /** @type {string | number | undefined} */ (undefined),
+export function drawStage(wrap, step, frame, previous, lastViewed, {
+  views, roles, topics, speed, focus, relevance, indexNames, scene, withSummary, showSupporting, nativeArrays, pinned, selectedOnly, omitNames = /** @type {string[]} */ ([]), omitReference = /** @type {string | number | undefined} */ (undefined),
 }) {
   const frames = step.F.length > 1 ? [step.F[0], frame] : [frame];
   const refs = new Map();
@@ -13,8 +13,8 @@ export function drawStage(wrap, step, frame, index, previous, lastViewed, {
     if (!refs.get(id).includes(name)) refs.get(id).push(name);
   };
   frames.forEach(f => Object.entries(f.v).forEach(([name, value]) => {
-    if (value?.r) add(value.r, name);
-    else if (typeof value === 'string' && value.length > 1 && value.length <= 80 && name === focus) {
+    if (value?.r && !selectedOnly) add(value.r, name);
+    else if (!selectedOnly && typeof value === 'string' && value.length > 1 && value.length <= 80 && name === focus) {
       const id = 's:' + name;
       step.H[id] = { k: 'l', v: [...value] };
       add(id, name);
@@ -27,7 +27,7 @@ export function drawStage(wrap, step, frame, index, previous, lastViewed, {
     if (step.H[id].k !== 'o') continue;
     for (const [field, value] of step.H[id].v) {
       const child = step.H[value?.r];
-      if (child && child.k !== 'o' && !child.v.some(item => step.H[(Array.isArray(item) ? item[1] : item)?.r]?.k === 'o')) {
+      if (!selectedOnly && child && child.k !== 'o' && !child.v.some(item => step.H[(Array.isArray(item) ? item[1] : item)?.r]?.k === 'o')) {
         if (!refs.has(value.r)) add(value.r, names[0] + '.' + field);
       }
     }
@@ -121,9 +121,7 @@ export function drawStage(wrap, step, frame, index, previous, lastViewed, {
     graph.dataset.vizPriority = focused ? '5' : '3';
     graph.classList.toggle('focused-card', focused);
   }
-  if (views.calls) drawCT(wrap, tree, index);
-  else if (callCard()) callCard().style.display = 'none';
-  const stageIsEmpty = !ids.size && (!graphCard() || graphCard().style.display === 'none') && (!callCard() || callCard().style.display === 'none');
+  const stageIsEmpty = !ids.size && (!graphCard() || graphCard().style.display === 'none');
   wrap.classList.toggle('void', stageIsEmpty);
   return Math.max(0, Math.min(ranked.length, 8) - featuredCount);
 }
@@ -133,5 +131,4 @@ export function resetStage(wrap) {
   wrap.classList.add('void');
   objs.clear();
   resetGraph();
-  resetCalls();
 }

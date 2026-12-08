@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-yD4TBOgkVIZdXIwImUbSuvL0Jlml1TyYSifiFIJ0mZw=' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UC//IiCLSRYx/tw+h2XYrv78J35/kBSV2haOZ9jDuQo=' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Dryrun Python runner</title>
 <script>
 window.addEventListener('message', function connect(event) {
@@ -9,11 +9,23 @@ window.addEventListener('message', function connect(event) {
   const port = event.ports[0];
   let worker;
   let requestId;
+  let ready = false;
+  let waiting = false;
+  let remaining = 16384;
   port.onmessage = ({ data }) => {
+    if (!data || typeof data !== 'object') return;
     if (worker) {
-      if (requestId === undefined && Number.isSafeInteger(data.id) && typeof data.src === 'string' && data.src.length <= 131072) {
+      if (waiting && data.type === 'stdin' && data.id === requestId && typeof data.line === 'string' &&
+          !/[\r\n]/.test(data.line) && data.line.length < remaining) {
+        waiting = false;
+        remaining -= data.line.length + 1;
+        worker.postMessage({ type: 'stdin', id: requestId, line: data.line });
+        return;
+      }
+      if (ready && requestId === undefined && Number.isSafeInteger(data.id) && data.id > 0 &&
+          typeof data.src === 'string' && data.src.length <= 131072) {
         requestId = data.id;
-        worker.postMessage({ id: requestId, src: data.src });
+        worker.postMessage({ id: requestId, src: data.src, outputOnly: data.outputOnly === true });
       }
       return;
     }
@@ -32,11 +44,23 @@ window.addEventListener('message', function connect(event) {
     }
     worker.onmessage = ({ data }) => {
       URL.revokeObjectURL(url);
-      if (data?.type === 'ready' && typeof data.version === 'string' && data.version.length <= 24) {
-        port.postMessage({ type: 'ready', version: data.version });
+      if (!ready && data?.type === 'ready' && typeof data.version === 'string' && /^\d+\.\d+\.\d+$/.test(data.version)) {
+        ready = true;
+        const snapshot = data.snapshot instanceof ArrayBuffer && data.snapshot.byteLength <= 32 * 1024 * 1024 ? data.snapshot : undefined;
+        port.postMessage({ type: 'ready', version: data.version, snapshot }, snapshot ? [snapshot] : []);
       } else if (data?.type === 'unavailable') {
+        if (!ready) { worker.terminate(); worker = undefined; }
         port.postMessage({ type: 'unavailable' });
       } else if (requestId !== undefined && data?.id === requestId) {
+        if (data.type === 'stdout' && typeof data.output === 'string' && data.output.length <= 8100) {
+          port.postMessage({ type: 'stdout', id: requestId, output: data.output });
+          return;
+        }
+        if (data.type === 'prompt' && !waiting && typeof data.output === 'string' && data.output.length <= 8100) {
+          waiting = true;
+          port.postMessage({ type: 'prompt', id: requestId, output: data.output });
+          return;
+        }
         worker.terminate();
         if (data.type === 'result' && typeof data.json === 'string' && data.json.length <= 24 * 1024 * 1024) {
           port.postMessage({ type: 'result', id: requestId, json: data.json });
@@ -48,9 +72,12 @@ window.addEventListener('message', function connect(event) {
     };
     worker.onerror = () => {
       URL.revokeObjectURL(url);
+      if (!ready) { worker.terminate(); worker = undefined; }
       port.postMessage({ type: 'unavailable' });
     };
-    worker.postMessage(assets, [assets.wasm, assets.stdlib, assets.lock]);
+    const transfer = [assets.wasm, assets.stdlib, assets.lock];
+    if (assets.snapshot instanceof ArrayBuffer) transfer.push(assets.snapshot);
+    worker.postMessage(assets, transfer);
   };
   port.postMessage({ type: 'connected' });
 });

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUpRight, Binary, Braces, CodeXml, GitFork, Layers3, ListTree, Search } from 'lucide-react';
+import { ArrowUpRight, Binary, Braces, CodeXml, GitFork, Layers3, ListTree, Search } from 'lucide-react';
 import { SAMPLES } from '../js/samples.js';
 
 export type ExampleName = keyof typeof SAMPLES;
@@ -38,16 +38,11 @@ export function Library({ active, onExample, onWrite, onInterview }: { active: b
   return <main className="library-page" hidden={!active} aria-labelledby="library-title">
     <section className="library-intro">
       <div className="library-lead">
-        <h2 id="library-title" tabIndex={-1}>See Python<br />step by step.</h2>
-        <p>Run Python, see what it prints, and watch how arrays, trees, and other data structures change as your code runs.</p>
+        <h2 id="library-title" tabIndex={-1}>See your code run.</h2>
+        <p>Write Python or open an example. Step through it to see how the data changes.</p>
         <div className="library-start">
           <button className="button primary" type="button" onClick={onWrite}><CodeXml />Open custom code</button>
           <a className="button neutral" href="#interview" onClick={event => { event.preventDefault(); onInterview(); }}>Top Interview 150</a>
-          <a className="button library-anchor" href="#library-examples" onClick={event => {
-            event.preventDefault();
-            document.getElementById('library-examples')?.scrollIntoView({ block: 'start' });
-            document.getElementById('library-examples')?.focus({ preventScroll: true });
-          }}>Browse examples<ArrowDown /></a>
         </div>
       </div>
       <button className="library-feature" type="button" aria-label="Open Bubble sort code" onClick={() => onExample('Bubble sort')}>
@@ -59,14 +54,14 @@ export function Library({ active, onExample, onWrite, onInterview }: { active: b
       </button>
     </section>
     <section className="library-examples" id="library-examples" tabIndex={-1} aria-labelledby="examples-title">
-      <div className="catalog-heading"><div><h3 id="examples-title">Example library</h3><p>Pick an algorithm to open its Python code.</p></div>
+      <div className="catalog-heading"><h3 id="examples-title">Example library</h3>
         <label className="catalog-search"><Search size={17} /><span className="sr-only">Filter examples</span>
           <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Find an algorithm" /></label>
       </div>
       <div className="catalog-filters" role="group" aria-label="Filter by topic">
         {(['All', ...groups] as const).map(group => <button type="button" key={group} aria-pressed={filter === group} onClick={() => setFilter(group)}>{group}</button>)}
       </div>
-      <p className="catalog-count" aria-live="polite">{result.length} {result.length === 1 ? 'example' : 'examples'}</p>
+      <p className="sr-only" aria-live="polite">{result.length} {result.length === 1 ? 'example' : 'examples'}</p>
       {result.length ? <div className="catalog-grid">{result.map(([name, group, summary]) => {
         const Icon = icons[group];
         return <button type="button" key={name} className="example-option catalog-card" aria-label={name} onClick={() => onExample(name)}>

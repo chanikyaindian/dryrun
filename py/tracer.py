@@ -10,6 +10,7 @@ import io
 import itertools
 import json
 import math
+from operator import is_
 import sys
 import types
 
@@ -51,6 +52,7 @@ OPERATORS = {
     ast.Mult: lambda a, b: a * b, ast.FloorDiv: lambda a, b: a // b,
     ast.Mod: lambda a, b: a % b, ast.RShift: lambda a, b: a >> b,
 }
+MAX_SAFE_INTEGER = 2**53 - 1
 
 
 class TraceLimit(BaseException):
@@ -58,12 +60,18 @@ class TraceLimit(BaseException):
 
 
 class Output(io.StringIO):
+    def __init__(self, on_output=None):
+        super().__init__()
+        self.on_output = on_output
+
     def write(self, value):
         remaining = 8000 - self.tell()
         if remaining > 0:
             super().write(value[:remaining])
             if len(value) > remaining:
                 super().write('\n… output truncated …')
+            if self.on_output is not None:
+                self.on_output(self.getvalue())
         return len(value)
 
 
@@ -121,12 +129,14 @@ def user_frames(frame):
 
 
 class Tracer:
-    def __init__(self, tree):
+    def __init__(self, tree, on_output=None):
         self.steps, self.events, self.ids, self.keep = [], [], {}, []
-        self.out = Output()
+        self.out = Output(on_output)
         self.reads, self.return_value = [], None
         self.conditions, self.suspended = {}, set()
         self.nodes = {}
+        self.read_expressions = {}
+        self.condition_labels = {}
         self.handlers = {}
         self.cleanup = set()
         self.try_else = set()
@@ -141,6 +151,8 @@ class Tracer:
                     self.cleanup.add(node.finalbody[0].lineno)
                 if node.orelse:
                     self.try_else.add(node.orelse[0].lineno)
+        for line, node in self.nodes.items():
+            self.read_expressions[line] = self.find_reads(node)
 
     def idof(self, value):
         key = id(value)
@@ -154,7 +166,7 @@ class Tracer:
         if kind in (type(None), bool):
             return value
         if kind is int:
-            if abs(value) <= 2**53 - 1:
+            if abs(value) <= MAX_SAFE_INTEGER:
                 return value
             return {'p': summary(value)}
         if kind is float:
@@ -178,7 +190,7 @@ class Tracer:
                 'k': 'd',
                 'v': [
                     [k if type(k) in (str, bool, type(None)) or
-                        (type(k) is int and abs(k) <= 2**53 - 1) or
+                        (type(k) is int and abs(k) <= MAX_SAFE_INTEGER) or
                         (type(k) is float and math.isfinite(k)) else summary(k),
                      self.encode(v, heap, depth + 1)]
                     for k, v in entries
@@ -188,9 +200,15 @@ class Tracer:
             for cls, iterate, shape in SEQUENCES:
                 if issubclass(kind, cls):
                     heap[key] = None
+                    values = list(itertools.islice(iterate(value), 80))
+                    if values and type(values[0]) is int and all(map(is_, map(type, values), itertools.repeat(int))) and (
+                            min(values) >= -MAX_SAFE_INTEGER and max(values) <= MAX_SAFE_INTEGER):
+                        encoded = values
+                    else:
+                        encoded = [self.encode(v, heap, depth + 1) for v in values]
                     heap[key] = {
                         'k': shape,
-                        'v': [self.encode(v, heap, depth + 1) for v in itertools.islice(iterate(value), 80)],
+                        'v': encoded,
                     }
                     if cls in (collections.deque, array.array, bytes, bytearray):
                         heap[key]['label'] = cls.__name__
@@ -228,15 +246,10 @@ class Tracer:
             raise TraceLimit()
         heap = {}
         self.budget = 200
-        frames = [self.frame(f, heap) for f in user_frames(frame)[:32]]
-        if frame:
-            outermost = frame
-            while outermost.f_back:
-                outermost = outermost.f_back
-                if outermost.f_code.co_name == '<module>' and trace_frame(outermost):
-                    if len(frames) == 32:
-                        frames.append(self.frame(outermost, heap))
-                    break
+        stack = user_frames(frame)
+        frames = [self.frame(f, heap) for f in stack[:32]]
+        if len(stack) > 32 and stack[-1].f_code.co_name == '<module>':
+            frames.append(self.frame(stack[-1], heap))
         step = {'l': frame.f_lineno if frame else 0, 'out': self.out.getvalue(),
                 'F': frames[::-1] or [{'n': '<module>', 'a': [], 'v': {}}],
                 'H': heap, 'rd': self.reads, **event}
@@ -272,7 +285,8 @@ class Tracer:
                 return value[index]
         raise LookupError()
 
-    def track_reads(self, node, frame):
+    @staticmethod
+    def find_reads(node):
         if isinstance(node, (ast.If, ast.While)):
             roots = [node.test]
         elif isinstance(node, (ast.For, ast.AsyncFor)):
@@ -284,25 +298,30 @@ class Tracer:
                 child for child in ast.iter_child_nodes(node)
                 if isinstance(child, ast.expr)
             ]
-        for root in roots:
-            for expr in ast.walk(root):
-                if isinstance(expr, ast.Subscript) and isinstance(expr.ctx, ast.Load):
-                    try:
-                        value, index = self.peek(expr.value, frame), self.peek(expr.slice, frame)
-                        if type(value) in (list, tuple, array.array, collections.deque, bytes, bytearray):
-                            if type(index) is int and -len(value) <= index < len(value):
-                                self.reads.append(f'{self.idof(value)}:{index % len(value)}')
-                    except (LookupError, ArithmeticError, TypeError):
-                        continue
+        return tuple(expr for root in roots for expr in ast.walk(root)
+                     if isinstance(expr, ast.Subscript) and isinstance(expr.ctx, ast.Load))
+
+    def track_reads(self, expressions, frame):
+        for expr in expressions:
+            try:
+                value, index = self.peek(expr.value, frame), self.peek(expr.slice, frame)
+                if type(value) in (list, tuple, array.array, collections.deque, bytes, bytearray):
+                    if type(index) is int and -len(value) <= index < len(value):
+                        self.reads.append(f'{self.idof(value)}:{index % len(value)}')
+            except (LookupError, ArithmeticError, TypeError):
+                continue
 
     def line(self, frame):
         previous = self.conditions.pop(frame, None)
         if previous:
             step, node = previous
+            label = self.condition_labels.get(node.lineno)
+            if label is None:
+                self.condition_labels[node.lineno] = label = clip(ast.unparse(node.test))
             if frame.f_lineno == node.body[0].lineno:
-                step['c'] = f'{clip(ast.unparse(node.test))} → True'
+                step['c'] = f'{label} → True'
             elif not node.lineno <= frame.f_lineno <= node.test.end_lineno:
-                step['c'] = f'{clip(ast.unparse(node.test))} → False'
+                step['c'] = f'{label} → False'
             else:
                 self.conditions[frame] = previous
         node = self.nodes.get(frame.f_lineno)
@@ -315,8 +334,9 @@ class Tracer:
             step['tryElse'] = True
         if isinstance(node, (ast.If, ast.While)) and node.body[0].lineno != node.lineno:
             self.conditions[frame] = (step, node)
-        if node:
-            self.track_reads(node, frame)
+        expressions = self.read_expressions.get(frame.f_lineno)
+        if expressions:
+            self.track_reads(expressions, frame)
 
     def trace(self, frame, event, value):
         if not trace_frame(frame):
@@ -436,10 +456,10 @@ def features(tree):
 EMPTY_FRAME = {'n': '<module>', 'a': [], 'v': {}}
 
 
-def prepare(source, flags=0):
+def prepare(source, flags=0, record=True):
     try:
-        tree = ast.parse(source, '<user>')
-        compiled = compile(tree, '<user>', 'exec', flags=flags, dont_inherit=True)
+        tree = ast.parse(source, '<user>') if record else None
+        compiled = compile(tree if record else source, '<user>', 'exec', flags=flags, dont_inherit=True)
     except SyntaxError as error:
         step = {
             'l': error.lineno or 0, 'out': '', 'F': [EMPTY_FRAME], 'H': {}, 'rd': [],
@@ -451,17 +471,34 @@ def prepare(source, flags=0):
 
 
 @contextmanager
-def execution(tracer):
+def execution(output, input_text, read_line=None, trace=None):
     module = types.ModuleType('__main__')
-    module.__dict__['__builtins__'] = SAFE_BUILTINS.copy()
+    stdin = io.StringIO(input_text, newline=None)
+
+    def read_input(prompt='', /):
+        output.write(str(prompt))
+        if read_line is False:
+            raise RuntimeError('Interactive input is unavailable in this browser. Try a current version of Chrome or Edge.')
+        if read_line is not None:
+            from pyodide.ffi import run_sync
+            line = run_sync(read_line(output.getvalue()))
+            output.write(line + '\n')
+            return line
+        line = stdin.readline()
+        if not line:
+            raise EOFError('No input left.')
+        return line.removesuffix('\n')
+
+    module.__dict__['__builtins__'] = {**SAFE_BUILTINS, 'input': read_input}
     main = sys.modules.get('__main__')
     sys.modules['__main__'] = module
     state = {'scope': module.__dict__, 'error': None, 'error_line': None}
     stdout, stderr, limit, previous_trace = sys.stdout, sys.stderr, sys.getrecursionlimit(), sys.gettrace()
     try:
-        sys.stdout = sys.stderr = tracer.out
+        sys.stdout = sys.stderr = output
         sys.setrecursionlimit(180)
-        sys.settrace(tracer.trace)
+        if trace is not None:
+            sys.settrace(trace)
         yield state
     except TraceLimit:
         state['error'] = f'Execution stopped after {MAX_STEPS} steps.'
@@ -497,22 +534,23 @@ def finish(tree, tracer, state):
                       separators=(',', ':'), ensure_ascii=True, allow_nan=False)
 
 
-def run_trace(source):
+def run_trace(source, input_text=''):
     tree, compiled, error = prepare(source)
     if error:
         return error
     tracer = Tracer(tree)
-    with execution(tracer) as state:
+    with execution(tracer.out, input_text, trace=tracer.trace) as state:
         exec(compiled, state['scope'])
     return finish(tree, tracer, state)
 
 
-async def run_trace_async(source):
-    tree, compiled, error = prepare(source, ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+async def run_trace_async(source, input_text='', read_line=None, on_output=None, record=True):
+    tree, compiled, error = prepare(source, ast.PyCF_ALLOW_TOP_LEVEL_AWAIT, record=record)
     if error:
         return error
-    tracer = Tracer(tree)
-    with execution(tracer) as state:
+    tracer = Tracer(tree, on_output) if record else None
+    output = tracer.out if tracer else Output(on_output)
+    with execution(output, input_text, read_line, tracer.trace if tracer else None) as state:
         existing_tasks = asyncio.all_tasks()
         try:
             coroutine = eval(compiled, state['scope'])
@@ -524,4 +562,11 @@ async def run_trace_async(source):
                 task.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
-    return finish(tree, tracer, state)
+    if tracer:
+        return finish(tree, tracer, state)
+    step = {'l': state['error_line'] or 0, 'out': output.getvalue(), 'F': [EMPTY_FRAME], 'H': {}, 'rd': []}
+    if state['error']:
+        step['error'] = state['error']
+    else:
+        step['done'] = True
+    return json.dumps({'steps': [step], 'evs': [], 'feat': []}, ensure_ascii=True)

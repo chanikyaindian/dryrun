@@ -2,7 +2,6 @@ import { eh } from '../core.js';
 import { rep } from '../engine/js-engine.js';
 import { rp } from './basic.js';
 
-let CTE = null;
 const GRAPH_NAME = /graph|adj|neigh|edge|route|road|flight|conn|friend|prereq|dep/;
 const EDGE_NAME = /edge|road|flight|conn|prereq|pair/;
 const PARENT_NAME = /parent|^uf$|dsu|^par$/;
@@ -181,26 +180,4 @@ function buildCallForest(events) {
   }
   return nodes;
 }
-function buildTree(evs){const calls=buildCallForest(evs),total=calls.length;
-  const nodes=calls.slice(0,90).map(node=>({...node,k:node.k.filter(id=>id<90)}));
-  if(!nodes.length)return null;
-  let cx=0;const lay=n=>{if(!n.k.length)n.x=cx++;else{n.k.forEach(c=>lay(nodes[c]));n.x=(nodes[n.k[0]].x+nodes[n.k[n.k.length-1]].x)/2;}};
-  nodes.filter(n=>n.p===undefined).forEach(lay);
-  const gx=Math.max(70,Math.max(...nodes.map(n=>n.lab.length))*7.4+16);
-  return{n:nodes,total,gx,W:Math.ceil(cx*gx+10),H:(Math.max(...nodes.map(n=>n.d))+1)*50+14};}
-function drawCT(wrap,CT,d){
-  if(!CT||CT.n[0]?.born>d){if(CTE)CTE.style.display='none';return;}
-  if(!CTE||!wrap.contains(CTE)){CTE=document.createElement('div');CTE.className='obj ct';CTE.dataset.vizId='calls';CTE.dataset.zoomable='';}
-  if(!wrap.contains(CTE))wrap.appendChild(CTE);CTE.style.display='';
-  const on=n=>n.born<=d&&d<n.end,N=CT.n.filter(n=>n.born<=d),act=N.filter(on),cn=act[act.length-1],X=n=>n.x*CT.gx+CT.gx/2;
-  const signature = N.length + ':' + act.map(node => node.id).join(',');
-  if (CTE._callSignature === signature) return;
-  CTE._callSignature = signature;
-  CTE.innerHTML=`<div class="hd">Call tree, ${N.length} of ${CT.total} calls${CT.total > CT.n.length ? ' (first ' + CT.n.length + ' shown)' : ''}</div><svg width="${CT.W}" height="${CT.H}">`+
-  N.filter(n=>n.p!==undefined).map(n=>{const p=CT.n[n.p];return`<line class="${on(n)?'ca':''}" x1="${X(p)}" y1="${p.d*50+30}" x2="${X(n)}" y2="${n.d*50+6}"/>`;}).join('')+
-  N.map(n=>`<g class="cn${on(n)?' on':' dn'}${n===cn?' cur':''}" transform="translate(${X(n)},${n.d*50+18})"><rect x="${-n.lab.length*3.7-7}" y="-12" width="${n.lab.length*7.4+14}" height="24" rx="7"/><text y="4">${eh(n.lab)}</text>${n.end<=d?`<text class="rv" y="27">${eh(n.rv)}</text>`:''}</g>`).join('')+'</svg>';}
-
-
-const callCard = () => CTE;
-const resetCalls = () => { CTE = null; };
-export { isHeap, netOf, kind, pointLayout, drawPoints, drawBits, drawNet, drawGrid, drawIv, heapTree, buildCallForest, buildTree, drawCT, callCard, resetCalls };
+export { isHeap, netOf, kind, pointLayout, drawPoints, drawBits, drawNet, drawGrid, drawIv, heapTree, buildCallForest };

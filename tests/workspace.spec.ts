@@ -6,7 +6,7 @@ const editor = (page: Page) => page.getByLabel('Python code', { exact: true });
 const slider = (page: Page) => page.getByRole('slider', { name: 'Playback step' });
 const writeActions = (page: Page) => page.getByRole('complementary', { name: 'Run your Python' });
 async function inspect(page: Page) {
-  const button = page.locator('header').getByRole('button', { name: 'Inspect', exact: true });
+  const button = page.locator('header').getByRole('button', { name: 'Visualize', exact: true });
   if (await button.isVisible()) await button.click();
 }
 async function example(page: Page, name: string) {
@@ -56,7 +56,7 @@ test('resize and reset the workspace without losing the current step', async ({ 
   await expect.poll(async () => (await splitter.boundingBox())!.x).toBeGreaterThan(before);
 });
 
-test('desktop Watch variables, hidden visualization restore, theme, and Inspect fullscreen keep their state', async ({ page }) => {
+test('desktop Watch variables, hidden visualization restore, theme, and Visualize in full screen keep their state', async ({ page }) => {
   await offline(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
@@ -67,7 +67,7 @@ test('desktop Watch variables, hidden visualization restore, theme, and Inspect 
   await watch.getByRole('button', { name: 'Show variables', exact: true }).click();
   await expect(watch.getByRole('region', { name: 'Watch variables' })).toContainText('order');
   await openWatchOptions(page);
-  await watch.getByRole('button', { name: 'Inspect this step' }).click();
+  await watch.getByRole('button', { name: 'Visualize this step' }).click();
   const at = await slider(page).inputValue();
   const stage = page.locator('#stage');
   await expect(stage.locator('.obj:visible').first()).toBeVisible();
@@ -92,24 +92,24 @@ test('desktop Watch variables, hidden visualization restore, theme, and Inspect 
   const dark = page.getByRole('button', { name: 'Dark mode' });
   await dark.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('button', { name: 'Fullscreen Inspect' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Inspect fullscreen' });
+  await page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Visualize in full screen' });
   await expect(dialog.getByRole('region', { name: 'Code editor' })).toBeVisible();
   await expect(dialog.getByRole('region', { name: 'Visualization', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Dryrun pages' })).toBeHidden();
   await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toBeHidden();
   await expect(dialog.getByRole('slider', { name: 'Playback step' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Exit Inspect fullscreen' })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Exit full screen' })).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Fullscreen Inspect' })).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' })).toBeFocused();
   await expect(slider(page)).toHaveValue(String(Number(at) - 1));
   await expect(stage).toHaveClass(/single-card/);
   await page.reload();
   await expect(dark).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('the hidden main navbar stays hidden through Inspect fallback fullscreen', async ({ page }) => {
+test('the hidden main navbar stays hidden through Visualize fallback fullscreen', async ({ page }) => {
   await offline(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => {
@@ -126,8 +126,8 @@ test('the hidden main navbar stays hidden through Inspect fallback fullscreen', 
   expect((await source.boundingBox())!.y).toBeLessThan(before);
 
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Fullscreen Inspect' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Inspect fullscreen' });
+  await page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Visualize in full screen' });
   await expect(page.getByRole('button', { name: 'Show navbar' })).toHaveCount(0);
   const play = dialog.getByRole('button', { name: 'Play', exact: true });
   const pause = dialog.getByRole('button', { name: 'Pause', exact: true });
@@ -157,7 +157,7 @@ test('the hidden main navbar stays hidden through Inspect fallback fullscreen', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test('the main navbar toggle works across Examples, Watch, Inspect and Write', async ({ page }) => {
+test('the main navbar toggle works across Examples, Watch, Visualize and Write', async ({ page }) => {
   await offline(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
@@ -173,7 +173,7 @@ test('the main navbar toggle works across Examples, Watch, Inspect and Write', a
   await expect(page).toHaveURL(/#watch\?example=Bubble%20sort$/);
   await expect(header).toBeHidden();
   await openWatchOptions(page);
-  await page.getByRole('button', { name: 'Inspect this step' }).click();
+  await page.getByRole('button', { name: 'Visualize this step' }).click();
   await expect(page).toHaveURL(/#inspect\?example=Bubble%20sort$/);
   await expect(header).toBeHidden();
   await page.getByRole('button', { name: 'Edit a copy' }).click();
@@ -195,36 +195,36 @@ test('the main navbar toggle works across Examples, Watch, Inspect and Write', a
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test('Write can run an edited draft directly in fullscreen Inspect', async ({ page }) => {
+test('Write can run an edited draft directly in fullscreen Visualize', async ({ page }) => {
   await page.goto('/#write');
   await editor(page).fill('values = [2, 4]\nprint(sum(values))');
-  await writeActions(page).getByRole('button', { name: 'Inspect fullscreen', exact: true }).click();
+  await writeActions(page).getByRole('button', { name: 'Visualize in full screen', exact: true }).click();
   await expect(page).toHaveURL(/#inspect$/, { timeout: 90000 });
-  await expect(page.getByRole('dialog', { name: 'Inspect fullscreen' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Visualize in full screen' })).toBeVisible();
   await page.getByRole('slider', { name: 'Playback step' }).press('End');
   await expect(page.locator('#stage .obj:visible').first()).toBeInViewport();
-  await page.getByRole('button', { name: 'Exit Inspect fullscreen' }).click();
+  await page.getByRole('button', { name: 'Exit full screen' }).click();
   const navigation = page.getByRole('navigation', { name: 'Dryrun pages' });
-  await navigation.getByRole('button', { name: 'Inspect fullscreen' }).click();
-  await expect(page.getByRole('dialog', { name: 'Inspect fullscreen' })).toBeVisible();
-  await page.getByRole('button', { name: 'Exit Inspect fullscreen' }).click();
+  await navigation.getByRole('button', { name: 'Visualize in full screen' }).click();
+  await expect(page.getByRole('dialog', { name: 'Visualize in full screen' })).toBeVisible();
+  await page.getByRole('button', { name: 'Exit full screen' }).click();
   await last(page);
   await page.getByRole('tab', { name: 'Output' }).click();
-  await expect(page.getByRole('tabpanel')).toContainText('6');
+  await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toContainText('6');
 });
 
-test('compact Inspect opens on the visuals and keeps drawing in fullscreen', async ({ page }) => {
+test('compact Visualize opens on the visuals and keeps drawing in fullscreen', async ({ page }) => {
   await offline(page);
   await page.setViewportSize({ width: 680, height: 760 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Bubble sort', exact: true }).click();
-  await writeActions(page).getByRole('button', { name: 'Inspect fullscreen', exact: true }).click();
-  const fullscreen = page.getByRole('dialog', { name: 'Inspect fullscreen' });
+  await writeActions(page).getByRole('button', { name: 'Visualize in full screen', exact: true }).click();
+  const fullscreen = page.getByRole('dialog', { name: 'Visualize in full screen' });
   const cards = page.locator('#stage .obj:visible');
   await expect(fullscreen.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await fullscreen.getByRole('button', { name: 'Next step', exact: true }).click();
   await expect(cards.first()).toBeInViewport();
-  await fullscreen.getByRole('button', { name: 'Exit Inspect fullscreen' }).click();
+  await fullscreen.getByRole('button', { name: 'Exit full screen' }).click();
   const sections = page.getByRole('navigation', { name: 'Workspace sections' });
   await expect(sections.getByRole('button', { name: 'Visualize', exact: true })).toHaveAttribute('aria-current', 'page');
   await sections.getByRole('button', { name: 'Code', exact: true }).click();
@@ -233,7 +233,7 @@ test('compact Inspect opens on the visuals and keeps drawing in fullscreen', asy
 
   await page.getByRole('button', { name: 'Examples', exact: true }).click();
   await page.getByRole('button', { name: 'BFS with queue', exact: true }).click();
-  await writeActions(page).getByRole('button', { name: 'Inspect', exact: true }).click();
+  await writeActions(page).getByRole('button', { name: 'Visualize', exact: true }).click();
   await expect(sections.getByRole('button', { name: 'Visualize', exact: true })).toHaveAttribute('aria-current', 'page');
   await slider(page).press('End');
   await expect(cards.first()).toBeInViewport();
@@ -325,10 +325,10 @@ test('fullscreen variable panels follow playback and match normal Watch', async 
   await expect(page.getByRole('region', { name: 'Watch variables', exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Inspect fullscreen' }).click();
-  const inspect = page.getByRole('dialog', { name: 'Inspect fullscreen' });
+  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Visualize in full screen' }).click();
+  const inspect = page.getByRole('dialog', { name: 'Visualize in full screen' });
   const inspectToggle = inspect.getByRole('button', { name: 'Show variables' });
-  const inspectVars = inspect.getByRole('region', { name: 'Inspect fullscreen variables' });
+  const inspectVars = inspect.getByRole('region', { name: 'Full screen variables' });
   await expect(inspectToggle).toHaveAttribute('aria-pressed', 'false');
   await inspectToggle.click();
   await expect(inspectVars).toContainText('[2, 5, 9, 1, 6]');
@@ -338,7 +338,7 @@ test('fullscreen variable panels follow playback and match normal Watch', async 
   await expect(inspect.getByRole('button', { name: 'Replay', exact: true })).toBeInViewport();
   await inspectToggle.click();
   await expect(inspectVars).toBeHidden();
-  await inspect.getByRole('button', { name: 'Exit Inspect fullscreen' }).click();
+  await inspect.getByRole('button', { name: 'Exit full screen' }).click();
   await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toBeVisible();
 });
 
@@ -348,23 +348,23 @@ test('independent views, presets, and event navigation preserve playback', async
   await example(page, 'Recursion (Fibonacci)');
   await last(page);
   const position = await slider(page).inputValue();
-  await expect(page.locator('.ct')).toBeVisible();
+  await page.getByRole('tab', { name: 'Call tree', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Call tree', exact: true })).toBeVisible();
+  await expect(page.locator('#stage')).toBeHidden();
   await page.getByRole('tab', { name: /Call stack/ }).click();
-  await expect(page.getByRole('tabpanel')).toContainText('Main program');
+  await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toContainText('Main program');
+  await page.getByRole('tab', { name: 'Visualization', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Call tree', exact: true })).toBeHidden();
   await page.getByText('View', { exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Call tree' }).uncheck();
-  await expect(page.locator('.ct')).toBeHidden();
-  await expect(page.getByRole('tabpanel')).toContainText('Main program');
   await expect(slider(page)).toHaveValue(position);
   await page.getByRole('button', { name: 'Focus', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Show inspector' })).toBeVisible();
   await page.getByRole('button', { name: 'Show inspector' }).click();
-  await expect(page.getByRole('tabpanel')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toBeVisible();
   await expect(page.getByLabel('Jump to event', { exact: true })).toBeHidden();
   await page.reload();
   await inspect(page);
-  await page.getByText('View', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Call tree' })).not.toBeChecked();
+  await expect(page.getByRole('tab', { name: 'Visualization', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('reorder visualizations by pointer and buttons, zoom and focus variables', async ({ page }) => {
@@ -402,7 +402,7 @@ test('reorder visualizations by pointer and buttons, zoom and focus variables', 
   await expect.poll(() => diagram.locator('svg').evaluate(svg => (svg as SVGElement).style.transform)).not.toBe(transform);
   await page.getByRole('button', { name: 'Previous step' }).click();
   expect((await order())[0]).toBe(before[0]);
-  await page.getByRole('tabpanel').getByRole('button', { name: /^graph/ }).click();
+  await page.getByRole('region', { name: 'Inspector', exact: true }).getByRole('button', { name: /^graph/ }).click();
   await expect(page.locator('.focused-card')).toContainText('graph');
 });
 
@@ -423,7 +423,7 @@ test('mobile custom runs, retained draft, stale replay, syntax diagnostics', asy
   await last(page);
   await page.getByRole('navigation', { name: 'Workspace sections' }).getByRole('button', { name: 'State', exact: true }).click();
   await page.getByRole('tab', { name: 'Output' }).click();
-  await expect(page.getByRole('tabpanel')).toContainText('[1, 2, 3]');
+  await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toContainText('[1, 2, 3]');
   const originalStep = await slider(page).inputValue();
   await page.locator('header').getByRole('button', { name: 'Custom code', exact: true }).click();
   await editor(page).fill('if True print(1)');
@@ -478,7 +478,7 @@ test('bundled lessons expose their key decision and finish with the offline engi
       await seekWatchCheckpoint(page, { key: sample, code: SAMPLES[sample] }, label);
       await expect(page.locator('.watch-caption:visible')).toContainText(caption);
       await openWatchOptions(page);
-      await page.getByRole('button', { name: 'Inspect this step' }).click();
+      await page.getByRole('button', { name: 'Visualize this step' }).click();
       await expect(page.locator('.step-note')).toContainText(caption);
     } else await inspect(page);
     await last(page);
@@ -487,13 +487,15 @@ test('bundled lessons expose their key decision and finish with the offline engi
   expect(errors).toEqual([]);
 });
 
-test('live run and rapid seeking through a 3,600-step custom trace', async ({ page }) => {
+test('manual run and rapid seeking through a 3,600-step custom trace', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('dryrun.workspace.v1', JSON.stringify({ live: true })));
   await page.goto('/#watch');
   await example(page, 'My code');
-  await page.getByRole('checkbox', { name: 'Live run' }).check();
+  await expect(page.getByRole('checkbox', { name: 'Live run' })).toHaveCount(0);
   await editor(page).fill('arr = [0]\nfor i in range(1800):\n    arr[0] = i\nprint(arr[0])');
+  await writeActions(page).getByRole('button', { name: 'Run code', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Output', exact: true })).toContainText('1799', { timeout: 90000 });
-  await inspect(page);
+  await writeActions(page).getByRole('button', { name: 'Visualize', exact: true }).click();
   await expect.poll(async () => Number(await slider(page).getAttribute('max')), { timeout: 90000 }).toBeGreaterThan(3600);
   const duration = await slider(page).evaluate(async (element: HTMLInputElement) => {
     const start = performance.now();

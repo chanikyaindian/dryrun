@@ -1,5 +1,4 @@
 import { detect } from '../js/detect/detector.js';
-import { buildTree } from '../js/views/structures.js';
 import { beatPosition, makeWatch, type WatchModel } from './watchModel';
 
 export type Value = null | string | number | boolean | { r?: string | number; f?: string; p?: string };
@@ -19,21 +18,16 @@ export type DocumentSource = { key: string; code: string; title?: string; descri
 type PatternMatch = { n: string; d: string; x: number; why: string[] };
 export type Replay = {
   id: number; source: DocumentSource; steps: Step[];
-  matches: PatternMatch[]; roles: Set<string>; topics: Set<string>; tree: ReturnType<typeof buildTree>;
+  matches: PatternMatch[]; roles: Set<string>; topics: Set<string>;
   watch: WatchModel;
 };
 
 export function createReplay(id: number, source: DocumentSource, steps: Trace): Replay {
   const matches = steps[0]?.syntax ? [] : detect(source.code, steps, steps.feat ?? null) as PatternMatch[];
   const watch = makeWatch(source, steps, steps.evs ?? []);
-  const treeEvents = watch.callPaths ? (steps.evs ?? []).map(event => {
-    const path = event.t === 'c' && watch.callPaths?.get(event.s);
-    return path ? { ...event, lab: path + ' · ' + event.lab } : event;
-  }) : steps.evs ?? [];
   return {
     id, source, steps, matches,
     roles: new Set(steps.feat ?? []), topics: new Set(matches.map(match => match.n)),
-    tree: buildTree(treeEvents),
     watch,
   };
 }
@@ -42,7 +36,7 @@ export type Playback = {
   replay: Replay | null; index: number; playing: boolean; pending: boolean; error: string; motion: boolean;
 };
 export const initialPlayback: Playback = { replay: null, index: 0, playing: false, pending: false, error: '', motion: false };
-type Action = { type: 'run' | 'pause' } | { type: 'play' | 'tick'; watch?: boolean; allSteps?: boolean } |
+type Action = { type: 'run' | 'pause' | 'console-ready' } | { type: 'play' | 'tick'; watch?: boolean; allSteps?: boolean } |
   { type: 'ready'; replay: Replay; watch?: boolean; allSteps?: boolean } | { type: 'error'; error: string } |
   { type: 'beat'; direction: number; allSteps?: boolean } |
   { type: 'seek' | 'step'; index: number };
@@ -59,6 +53,7 @@ export function playbackReducer(state: Playback, action: Action): Playback {
   };
   switch (action.type) {
     case 'run': return { ...state, pending: true, playing: false, error: '' };
+    case 'console-ready': return initialPlayback;
     case 'ready': return { ...initialPlayback, replay: action.replay, index: action.watch && !action.allSteps ? action.replay.watch.beats[0].index : 0 };
     case 'error': return { ...state, pending: false, playing: false, error: action.error };
     case 'pause': return state.playing ? { ...state, playing: false } : state;
@@ -85,7 +80,7 @@ export function playbackReducer(state: Playback, action: Action): Playback {
 
 export const primaryOptions = [
   ['pattern', 'Detected pattern'], ['narration', 'Step explanation'], ['highlight', 'Code highlights'],
-  ['calls', 'Call tree'], ['stack', 'Call stack'],
+  ['stack', 'Call stack'],
 ] as const;
 export const rendererOptions = [
   ['list', 'Arrays and strings'], ['card', 'Collection and object cards'], ['grid', 'Grids and tables'],
@@ -94,19 +89,19 @@ export const rendererOptions = [
 ] as const;
 export type ViewKey = (typeof primaryOptions | typeof rendererOptions)[number][0];
 export type Preferences = {
-  views: Record<ViewKey, boolean>; follow: boolean; live: boolean; inspector: boolean; speed: number;
-  explicitTree?: boolean; explicitStack?: boolean; watchVariables?: boolean; dark?: boolean; navbarHidden?: boolean;
+  views: Record<ViewKey, boolean>; follow: boolean; inspector: boolean; speed: number;
+  explicitStack?: boolean; watchVariables?: boolean; dark?: boolean; navbarHidden?: boolean;
   watchSteps?: boolean; fullscreenSteps?: boolean;
   inspectFullscreenVariables?: boolean;
 };
 export type Preset = 'Learn' | 'Debug' | 'Focus';
 const keys = [...primaryOptions, ...rendererOptions].map(([key]) => key);
 const allViews = Object.fromEntries(keys.map(key => [key, true])) as Preferences['views'];
-export const defaults: Preferences = { views: allViews, follow: true, live: false, inspector: true, speed: 560 };
-export const presets: Record<Preset, Pick<Preferences, 'views' | 'inspector' | 'explicitTree' | 'explicitStack'>> = {
-  Learn: { views: { ...allViews }, inspector: true, explicitTree: undefined, explicitStack: undefined },
-  Debug: { views: { ...allViews, pattern: false }, inspector: true, explicitTree: undefined, explicitStack: undefined },
-  Focus: { views: { ...allViews, pattern: false, narration: false, calls: false, stack: false }, inspector: false, explicitTree: undefined, explicitStack: undefined },
+export const defaults: Preferences = { views: allViews, follow: true, inspector: true, speed: 560 };
+export const presets: Record<Preset, Pick<Preferences, 'views' | 'inspector' | 'explicitStack'>> = {
+  Learn: { views: { ...allViews }, inspector: true, explicitStack: undefined },
+  Debug: { views: { ...allViews, pattern: false }, inspector: true, explicitStack: undefined },
+  Focus: { views: { ...allViews, pattern: false, narration: false, stack: false }, inspector: false, explicitStack: undefined },
 };
 export function readStored<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
@@ -126,13 +121,13 @@ export function loadPreferences(): Preferences {
   }
   return {
     views,
-    explicitTree: saved.explicitTree === true, explicitStack: saved.explicitStack === true,
+    explicitStack: saved.explicitStack === true,
     watchVariables: saved.watchVariables === true || saved.watchFullscreenVariables === true, dark: saved.dark === true,
     navbarHidden: saved.navbarHidden === true,
     watchSteps: typeof saved.watchSteps === 'boolean' ? saved.watchSteps : undefined,
     fullscreenSteps: saved.fullscreenSteps !== false,
     inspectFullscreenVariables: saved.inspectFullscreenVariables === true,
-    live: saved.live === true, follow: saved.follow !== false, inspector: saved.inspector !== false,
+    follow: saved.follow !== false, inspector: saved.inspector !== false,
     speed: [1000, 560, 240].includes(saved.speed ?? 0) ? saved.speed! : defaults.speed,
   };
 }

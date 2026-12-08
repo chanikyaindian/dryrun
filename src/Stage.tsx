@@ -6,12 +6,15 @@ import type { Preferences, Replay } from './workspace';
 import { DecisionState } from './DecisionState';
 import { TopicPanel } from './TopicPanel';
 import { scopeValue } from './watchModel';
+import { pickedValues } from './PlaybackViews';
+import type { VisualSelection } from './VisualPicker';
+import { rp } from '../js/views/basic.js';
 import type { TopicView } from './topicModel';
 
-type Props = { replay: Replay | null; index: number; views: Preferences['views']; focus: string; speed: number; motion: boolean; visible: boolean; onInteract: () => void; desktop: boolean; pinned: ReadonlyMap<string, string> };
+type Props = { replay: Replay | null; index: number; views: Preferences['views']; focus: string; speed: number; motion: boolean; visible: boolean; onInteract: () => void; desktop: boolean; pinned: ReadonlyMap<string, string>; selection: VisualSelection };
 type ArrayCue = NonNullable<TopicView['rows']>[number] & { barDomain?: TopicView['barDomain'] };
 
-export const Stage = memo(function Stage({ replay, index, views, focus, speed, motion, visible, onInteract, desktop, pinned }: Props) {
+export const Stage = memo(function Stage({ replay, index, views, focus, speed, motion, visible, onInteract, desktop, pinned, selection }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const controls = useRef<ReturnType<typeof createStageControls> | null>(null);
   const run = useRef<number | undefined>(undefined);
@@ -30,11 +33,21 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
     card.dataset.vizPriority = '4';
     return card;
   });
-  const model = desktop && views.list ? replay?.watch.backtracking : undefined;
+  const model = selection === null && desktop && views.list ? replay?.watch.backtracking : undefined;
   const showDecision = Boolean(model?.states[index]);
   const candidate = replay?.watch.topic;
   const topic = visible && !focus && (desktop || candidate?.traceCue) ? candidate : undefined;
   const step = replay?.steps[index], previous = replay?.steps[index - 1];
+  const picked = useMemo(() => pickedValues(step, selection), [step, selection]);
+  const scalars = picked.filter(([, value]) => !(value && typeof value === 'object' && (value.r || value.f)));
+  const visiblePins = useMemo(() => {
+    if (selection === null) return pinned;
+    const result = new Map(pinned);
+    for (const [name, value] of picked) {
+      if (value && typeof value === 'object' && value.r) result.set(String(value.r), name);
+    }
+    return result;
+  }, [picked, pinned, selection]);
   const cue = useMemo(() => topic?.events.get(index) ?? (step && previous ? topic?.traceCue?.(step, previous) : undefined), [topic, index, step, previous]);
   const view = useMemo(() => step && topic?.view(step, cue), [step, topic, cue]);
   const nativeArrays = useMemo(() => {
@@ -55,7 +68,7 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
     return rows;
   }, [replay, step, topic, view]);
   const plainArrays = nativeArrays.size > 0 || topic?.name === 'Sliding window' || topic?.name === 'Merge sort';
-  const topicVisible = Boolean(view && !plainArrays && (view.grid ? views.grid : view.heap ? views.heap : view.trie ? views.nodes : view.ranges ? views.iv : replay?.source.lessonBits ? views.bits :
+  const topicVisible = Boolean(selection === null && view && !plainArrays && (view.grid ? views.grid : view.heap ? views.heap : view.trie ? views.nodes : view.ranges ? views.iv : replay?.source.lessonBits ? views.bits :
     views.list && (view.rows?.length || view.facts?.length)));
   const hideDuplicateTree = topicVisible && Boolean(view?.trie);
   const shownGrid = topicVisible ? view?.grid?.reference : undefined;
@@ -84,9 +97,9 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
     if (withSummary && summary.parentElement !== target) target.prepend(summary);
     else if (!withSummary) summary.remove();
     const step = { ...current, H: { ...current.H } };
-    const count = drawStage(target, step, step.F.at(-1), index, replay.steps[index - 1], lastViewed.current, {
-      views: hideDuplicateTree ? { ...views, nodes: false } : views,
-      focus, speed, tree: replay.tree, roles: replay.roles, topics: replay.topics, nativeArrays, pinned,
+    const count = drawStage(target, step, step.F.at(-1), replay.steps[index - 1], lastViewed.current, {
+      views: hideDuplicateTree || selection !== null ? { ...views, nodes: false, bits: false } : views,
+      focus, speed, roles: replay.roles, topics: replay.topics, nativeArrays, pinned: visiblePins, selectedOnly: selection !== null,
       relevance: replay.watch.relevance, indexNames: replay.watch.indexNames, scene: replay.watch.scene, withSummary, showSupporting,
       omitNames: showDecision && model ? [model.names.path, ...model.names.input, ...model.names.results] : topicVisible ? topic?.variables : undefined,
       omitReference: shownGrid,
@@ -107,7 +120,7 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
       if (card) target.scrollTop += card.getBoundingClientRect().top - target.getBoundingClientRect().top - 12;
     }
     lastFocus.current = focus;
-  }, [replay, index, views, focus, speed, visible, model, showDecision, topic, topicVisible, withSummary, showSupporting, hideDuplicateTree, shownGrid, summary, nativeArrays, pinned]);
+  }, [replay, index, views, focus, speed, visible, model, showDecision, topic, topicVisible, withSummary, showSupporting, hideDuplicateTree, shownGrid, summary, nativeArrays, pinned, visiblePins, selection]);
 
   return <>
     <div className="stage-content">
@@ -121,7 +134,9 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
         <div>{hidden.map(([id, label]) => <button key={id} type="button" className="button neutral compact"
           onClick={() => controls.current?.restore(id)}>Show {label}</button>)}</div>
       </details>}
-      <div id="stage" className="visual-stage void" ref={host} tabIndex={-1} aria-label="Visualizations"
+      {step && scalars.length > 0 && <dl className="selected-values">{scalars.map(([name, value]) => <div key={name}><dt>{name}</dt><dd><code>{rp(step.H, value)}</code></dd></div>)}</dl>}
+      <div id="stage" className="visual-stage void" ref={host} tabIndex={-1} aria-label="Visualizations" hidden={scalars.length > 0 && !visiblePins.size}
+        data-selection={selection !== null ? selection.length ? 'waiting' : 'empty' : undefined}
         data-can-advance={replay && index < replay.steps.length - 1 ? '' : undefined} />
       {withSummary && createPortal(<>
         <div className="hd">{model && showDecision ? 'Backtracking state' : topic?.name}</div>

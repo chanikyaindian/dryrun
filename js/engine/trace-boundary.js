@@ -14,9 +14,17 @@ function snapshot(step) {
     step.syntax[key] != null && !Number.isSafeInteger(step.syntax[key])))) return false;
 
   const heap = Object.setPrototypeOf(step.H, null);
-  function value(item) {
+  function value(container, key) {
+    const item = container[key];
     if (scalar(item)) return true;
     if (!record(item)) return false;
+    if (Object.hasOwn(item, '$') && Object.keys(item).length === 1) {
+      if (item.$ === 'inf') container[key] = Infinity;
+      else if (item.$ === '-inf') container[key] = -Infinity;
+      else if (item.$ === 'nan') container[key] = NaN;
+      else return false;
+      return true;
+    }
     if (Object.hasOwn(item, 'r')) return Object.keys(item).length === 1 && integer(item.r) && Object.hasOwn(heap, item.r);
     if (Object.hasOwn(item, 'p')) return Object.keys(item).length === 1 && typeof item.p === 'string';
     return typeof item.f === 'string' && Object.keys(item).every(key => key === 'f' || key === 'c') &&
@@ -26,12 +34,12 @@ function snapshot(step) {
   if (objects.length > 200 || !objects.every(([key, item]) =>
     /^[1-9]\d*$/.test(key) && record(item) && ['d', 'o', 'l', 't', 's'].includes(item.k) &&
     (item.k === 'o' ? typeof item.c === 'string' : optionalText(item.c)) && optionalText(item.label) && Array.isArray(item.v) && item.v.length <= 80 &&
-    item.v.every(entry => item.k === 'd' || item.k === 'o' ?
-      Array.isArray(entry) && entry.length === 2 && (item.k === 'o' ? typeof entry[0] === 'string' : scalar(entry[0])) && value(entry[1]) : value(entry))
+    item.v.every((entry, index) => item.k === 'd' || item.k === 'o' ?
+      Array.isArray(entry) && entry.length === 2 && (item.k === 'o' ? typeof entry[0] === 'string' : scalar(entry[0])) && value(entry, 1) : value(item.v, index))
   )) return false;
   return step.F.every(frame =>
     record(frame) && typeof frame.n === 'string' && strings(frame.a, 256) && record(frame.v) &&
-    Object.values(Object.setPrototypeOf(frame.v, null)).every(value));
+    Object.keys(Object.setPrototypeOf(frame.v, null)).every(key => value(frame.v, key)));
 }
 
 export function parseTrace(json) {
@@ -39,14 +47,7 @@ export function parseTrace(json) {
   if (typeof json !== 'string' || json.length > maxTraceLength) throw invalid();
   let data;
   try {
-    data = JSON.parse(json, (_, value) => {
-      if (record(value) && Object.keys(value).length === 1 && Object.hasOwn(value, '$')) {
-        if (value.$ === 'inf') return Infinity;
-        if (value.$ === '-inf') return -Infinity;
-        if (value.$ === 'nan') return NaN;
-      }
-      return value;
-    });
+    data = JSON.parse(json);
   } catch {
     throw invalid();
   }

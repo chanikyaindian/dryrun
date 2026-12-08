@@ -9,6 +9,19 @@ class TracerTests(unittest.TestCase):
     def trace(self, source):
         return json.loads(run_trace(source.strip()))
 
+    def test_input_consumes_lines_and_reports_eof(self):
+        trace = json.loads(run_trace("print(input('Value? ')); print(repr(input())); input()", "10\r\n\r\n"))
+        self.assertEqual(trace['steps'][-1]['out'], "Value? 10\n''\n")
+        self.assertIn('No input left', trace['steps'][-1]['error'])
+
+    def test_output_only_runs_past_trace_limit(self):
+        source = 'total = 0\nfor i in range(5000):\n    total += i\nprint(total)'
+        result = json.loads(asyncio.run(run_trace_async(source, record=False)))
+        step, = result['steps']
+        self.assertEqual(step['out'], '12497500\n')
+        self.assertTrue(step['done'])
+        self.assertEqual(result['evs'], [])
+
     def test_compile_error_has_location(self):
         step, = self.trace("break")['steps']
         self.assertIn("outside loop", step['error'])

@@ -25,7 +25,7 @@ test('Top Interview 150 has a walkthrough for every problem and filters the offi
   await expect(rows).toHaveCount(150);
 });
 
-test('the study plan keeps filters and restores the lesson button after Inspect Focus', async ({ page }) => {
+test('the study plan keeps filters and restores the lesson button after Visualize Focus', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
   await page.goto('/#interview');
@@ -48,7 +48,7 @@ test('the study plan keeps filters and restores the lesson button after Inspect 
   await page.goBack();
   await expect(editor).toContainText('# My notes');
   await editor.fill(original);
-  await page.getByRole('complementary', { name: 'Run your Python' }).getByRole('button', { name: 'Inspect', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Run your Python' }).getByRole('button', { name: 'Visualize', exact: true }).click();
   await page.getByText('View', { exact: true }).click();
   await page.getByRole('button', { name: 'Focus', exact: true }).click();
   await page.getByRole('link', { name: 'Back to study plan' }).click();
@@ -97,11 +97,11 @@ test('walkthrough pointers follow their own arrays and slide with the window', a
   await expect(cellAt('nums', 'left')).toHaveText('1');
   await expect(window).toHaveText(['1', '5']);
   await openWatchOptions(page);
-  await page.getByRole('button', { name: 'Inspect this step' }).click();
+  await page.getByRole('button', { name: 'Visualize this step' }).click();
   await expect(page.locator('.inspect-results [data-in-window="true"] code')).toHaveText(['1', '5']);
 });
 
-test('Watch all steps and fullscreen Inspect share the trace position and explanation', async ({ page }) => {
+test('Watch all steps and fullscreen Visualize share the trace position and explanation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
   await page.addInitScript(() => {
@@ -127,13 +127,13 @@ test('Watch all steps and fullscreen Inspect share the trace position and explan
   await expect(watch).toHaveValue(String(expanded + 1));
 
   await openWatchOptions(page);
-  await page.getByRole('button', { name: 'Inspect this step' }).click();
+  await page.getByRole('button', { name: 'Visualize this step' }).click();
   const inspect = page.getByRole('slider', { name: 'Playback step' });
   await expect(inspect).toHaveAttribute('max', last!);
   await expect(inspect).toHaveValue(String(expanded + 1));
   await expect(page.locator('.step-note strong')).toHaveText(sentence);
-  await page.getByRole('button', { name: 'Fullscreen Inspect' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Inspect fullscreen' });
+  await page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Visualize in full screen' });
   const toggle = dialog.getByRole('button', { name: 'Step explanation' });
   await expect(dialog.locator('.step-note strong')).toHaveText(sentence);
   await expect(dialog.locator('[data-viz-id="calls"]:visible')).toHaveCount(0);
@@ -148,12 +148,12 @@ test('Watch all steps and fullscreen Inspect share the trace position and explan
   await page.keyboard.press('Escape');
   await expect(page.locator('.step-note')).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: 'Fullscreen Inspect' }).click();
+  await page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' }).click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
 
 for (const start of [0, 25, 50, 75, 100, 125]) {
-  test(`problems ${start + 1}–${start + 25} run offline and share checkpoints with Inspect`, async ({ page }) => {
+  test(`problems ${start + 1}–${start + 25} run offline and share checkpoints with Visualize`, async ({ page }) => {
     test.setTimeout(150000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
@@ -196,13 +196,11 @@ for (const start of [0, 25, 50, 75, 100, 125]) {
       if (slug === 'permutations') {
         checkpoint = await seekWatchCheckpoint(page, document, 'First save permutation');
         await expect(page.getByRole('img', { name: 'Call tree', exact: true })).toHaveCount(0);
-        await openWatchOptions(page);
-        const calls = page.getByRole('checkbox', { name: 'Call tree' });
-        await calls.check();
+        await page.getByRole('tab', { name: 'Call tree', exact: true }).click();
         const tree = page.getByRole('img', { name: 'Call tree', exact: true });
         await expect(tree).toBeInViewport({ ratio: 1 });
         await expect(tree.getByText('[1, 2, 3]', { exact: true })).toBeVisible();
-        await calls.uncheck();
+        await page.getByRole('tab', { name: 'Visualization', exact: true }).click();
       }
       if (slug === 'search-insert-position') {
         await expect(page.locator('.watch-canvas .topic-cells [data-active="true"] code')).toHaveText('5');
@@ -224,7 +222,7 @@ for (const start of [0, 25, 50, 75, 100, 125]) {
       }
       const caption = await page.locator('.watch-caption:visible').innerText();
       await openWatchOptions(page);
-      await page.getByRole('button', { name: 'Inspect this step' }).click();
+      await page.getByRole('button', { name: 'Visualize this step' }).click();
       await expect(page).toHaveURL(new RegExp('#inspect\\?lesson=' + slug + '$'));
       const raw = page.getByRole('slider', { name: 'Playback step' });
       await expect(raw).toHaveValue(String(checkpoint));

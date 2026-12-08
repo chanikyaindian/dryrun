@@ -10,6 +10,7 @@ const integrity = {
   'pyodide-lock.json': 'sha256-FNLC26EBJ3mZ4XE15lPY8VOJrRQ39T6uITvww83/cj0=',
 };
 let loading;
+let cleanSnapshot;
 
 async function load(url, hash, binary = false) {
   const response = await fetch(url, {
@@ -32,6 +33,10 @@ function runtimeAssets() {
   return loading;
 }
 
+export function preloadPython() {
+  void runtimeAssets().catch(() => {});
+}
+
 export function createPythonRunner() {
   const frame = document.createElement('iframe');
   frame.hidden = true;
@@ -42,6 +47,7 @@ export function createPythonRunner() {
 
   const { port1, port2 } = new MessageChannel();
   let terminated = false;
+  let bootSnapshot;
   const runner = {
     onmessage: null,
     onerror: null,
@@ -56,13 +62,9 @@ export function createPythonRunner() {
 
   port1.onmessageerror = () => runner.onerror?.();
   frame.onerror = () => runner.onerror?.();
-  runtimeAssets().then(assets => {
-    if (terminated) return;
+  const connected = new Promise(resolve => {
     port1.onmessage = event => {
-      if (event.data?.type === 'connected') {
-        port1.onmessage = message => runner.onmessage?.(message);
-        port1.postMessage(assets);
-      }
+      if (event.data?.type === 'connected') resolve();
     };
     frame.addEventListener('load', () => {
       if (terminated) return;
@@ -73,6 +75,23 @@ export function createPythonRunner() {
       }
     }, { once: true });
     document.body.append(frame);
+  });
+  Promise.all([runtimeAssets(), connected]).then(([assets]) => {
+    if (terminated) return;
+    bootSnapshot = cleanSnapshot;
+    port1.onmessage = message => {
+      if (message.data?.type === 'ready') {
+        bootSnapshot = undefined;
+        if (message.data.snapshot instanceof ArrayBuffer) cleanSnapshot = message.data.snapshot;
+      } else if (message.data?.type === 'unavailable' && bootSnapshot) {
+        if (cleanSnapshot === bootSnapshot) cleanSnapshot = undefined;
+        bootSnapshot = undefined;
+        port1.postMessage(assets);
+        return;
+      }
+      runner.onmessage?.(message);
+    };
+    port1.postMessage({ ...assets, snapshot: bootSnapshot });
   }).catch(() => {
     if (!terminated) runner.onerror?.();
   });

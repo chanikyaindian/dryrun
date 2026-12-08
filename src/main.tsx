@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Group, Panel, Separator, type GroupImperativeHandle, type Layout, type PanelImperativeHandle } from 'react-resizable-panels';
 import { Activity, BookOpen, ChevronDown, CircleAlert, CodeXml, FlaskConical, Focus, LayoutPanelTop, ListTree, Maximize, Minimize, Moon, PanelBottomOpen, PanelTopClose, PanelTopOpen, Settings2, Sun, Variable, X } from 'lucide-react';
 import { Engine } from '../js/engine/engine.js';
+import { preloadPython } from '../js/engine/python-runner.js';
 import { SAMPLES } from '../js/samples.js';
 import { diffs } from '../js/views/basic.js';
 import { narrateStep } from './stepNarration';
@@ -12,8 +13,9 @@ import { Stage } from './Stage';
 import { Timeline } from './Timeline';
 import { Watch } from './Watch';
 import { Library, exampleDescription, exampleNames, type ExampleName } from './Library';
-import { InterviewCatalog, interviewDocument } from './InterviewCatalog';
-import { WriteGuide, type RunDestination } from './WriteGuide';
+import { WriteConsole, WriteToolbar, type RunDestination } from './WriteGuide';
+import { CallTreePanel, PlaybackTabs, type PlaybackView } from './PlaybackViews';
+import { VisualPicker, type VisualSelection } from './VisualPicker';
 import { decisionLocation } from './backtracking';
 import { createReplay, initialPlayback, loadPreferences, playbackReducer, preferencesKey, presets, primaryOptions, readStored, rendererOptions, saveStored, type DocumentSource, type Preset, type Step, type ViewKey } from './workspace';
 import '../css/renderers.css';
@@ -29,12 +31,20 @@ const draftKey = 'dryrun.draft.v1';
 // Keep the existing storage key so saved interview edits still load.
 const catalogDraftKey = 'dryrun.interview-drafts.v1';
 const PythonEditor = lazy(() => import('./PythonEditor').then(module => ({ default: module.PythonEditor })));
+let interviewModule: typeof import('./InterviewCatalog') | undefined;
+function loadInterview() {
+  return import('./InterviewCatalog').then(module => (interviewModule = module));
+}
+const InterviewCatalog = lazy(() => loadInterview().then(module => ({ default: module.InterviewCatalog })));
 const myCode = 'my-code';
 const firstSample = exampleNames[0];
 const media = window.matchMedia('(max-width: 760px)');
+const subscribeRuntime = (listener: () => void) => Engine.subscribe(listener);
+const runtimeReady = () => Engine.ready;
 const horizontalDefault: Layout = { editor: 36, results: 64 };
+const writeDefault: Layout = { editor: 55, results: 45 };
 const verticalDefault: Layout = { visualization: 74, inspector: 26 };
-const stageKeys = ['calls', ...rendererOptions.map(([key]) => key)] as const;
+const stageKeys = rendererOptions.map(([key]) => key);
 const noPins: ReadonlyMap<string, string> = new Map();
 const layoutKey = 'dryrun.panels.v1.';
 type WorkspaceTab = 'code' | 'visualize' | 'inspect';
@@ -60,7 +70,7 @@ function exampleDocument(key: string): DocumentSource | undefined {
 }
 
 function catalogDocument(key: string) {
-  return interviewDocument(key) ?? exampleDocument(key);
+  return interviewModule?.interviewDocument(key) ?? exampleDocument(key);
 }
 
 function readCatalogDocument(mode: Mode) {
@@ -68,8 +78,10 @@ function readCatalogDocument(mode: Mode) {
   const params = new URLSearchParams(location.hash.split('?')[1]);
   const slug = params.get('lesson');
   const example = params.get('example');
-  return slug ? interviewDocument('interview:' + slug) : example ? exampleDocument(example) : undefined;
+  return slug ? interviewModule?.interviewDocument('interview:' + slug) : example ? exampleDocument(example) : undefined;
 }
+
+const isInterviewLesson = () => new URLSearchParams(location.hash.split('?')[1]).has('lesson');
 
 function catalogDraft(original: DocumentSource, drafts = readStored<Record<string, string>>(catalogDraftKey, {})): DocumentSource {
   const code = drafts[original.key];
@@ -103,6 +115,7 @@ function App() {
   });
   const [prefs, setPrefs] = useState(loadPreferences);
   const [mode, setMode] = useState(readMode);
+  const [openedInterview, setOpenedInterview] = useState(mode === 'interview');
   const modeRef = useRef(mode);
   const focusedMode = useRef(mode);
   const [immersed, setImmersed] = useState(false);
@@ -122,6 +135,12 @@ function App() {
   const pause = useCallback(() => dispatch({ type: 'pause' }), []);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('visualize');
   const [inspectionTab, setInspectionTab] = useState<InspectionTab>('variables');
+  const [inspectView, setInspectView] = useState<PlaybackView>('visuals');
+  const [inspectTreeFit, setInspectTreeFit] = useState(true);
+  const [terminalOutput, setTerminalOutput] = useState('');
+  const [consoleResult, setConsoleResult] = useState<Step>();
+  const [terminalPrompt, setTerminalPrompt] = useState<{ limit: number; send: (line: string) => boolean } | null>(null);
+  const [selections, setSelections] = useState<Record<string, VisualSelection>>({});
   const [focusedVariable, setFocusedVariable] = useState('');
   const [pinnedVariables, setPinnedVariables] = useState<ReadonlyMap<string, string>>(noPins);
   const [hiddenVariables, setHiddenVariables] = useState<ReadonlySet<string>>(new Set());
@@ -129,6 +148,7 @@ function App() {
   const [editorRevision, setEditorRevision] = useState(0);
   const [draftIssue, setDraftIssue] = useState<{ source: string; step: Step } | null>(null);
   const [horizontal, setHorizontal] = useState(() => readStored(layoutKey + 'horizontal', horizontalDefault));
+  const [writeLayout, setWriteLayout] = useState(() => readStored(layoutKey + 'write', writeDefault));
   const [vertical, setVertical] = useState(() => readStored(layoutKey + 'vertical', verticalDefault));
   const split = useRef<GroupImperativeHandle>(null);
   const stacked = useRef<GroupImperativeHandle>(null);
@@ -145,6 +165,7 @@ function App() {
   visibleDocument.current = { key: docKey, code: source };
   const mobile = useSyncExternalStore(callback => { media.addEventListener('change', callback); return () => media.removeEventListener('change', callback); }, () => media.matches);
   const { replay, index, pending, playing } = playback;
+  const pythonReady = useSyncExternalStore(subscribeRuntime, runtimeReady);
   const step = replay?.steps[index], previous = replay?.steps[index - 1];
   const decision = replay?.watch.backtracking?.decisions.get(index);
   const allWatchSteps = prefs.watchSteps ?? Boolean(replay?.source.lesson);
@@ -152,11 +173,16 @@ function App() {
   watchStepsPreference.current = prefs.watchSteps;
   const showStepNote = inspectFullscreen ? prefs.fullscreenSteps !== false : prefs.views.narration;
   const showFullscreenVariables = inspectFullscreen && Boolean(prefs.inspectFullscreenVariables);
-  const inspectTree = prefs.views.calls && (prefs.explicitTree === true || Boolean(replay?.watch.calls.length && !replay.watch.backtracking));
-  const inspectViews = useMemo(() => ({ ...prefs.views, calls: inspectTree }), [inspectTree, prefs.views]);
+  const inspectViews = prefs.views;
   const draftHasChanges = replay?.source.key === myCode && draft !== replay.source.code;
   const lines = useMemo(() => replay?.source.code.split('\n') ?? [], [replay]);
   const sameSource = replay?.source.key === docKey && replay?.source.code === source;
+  const terminalMatches = lastRequest.current?.key === docKey && (pending || lastRequest.current.code === source);
+  const activeSelectionKey = writing ? docKey : replay?.source.key ?? docKey;
+  const selection = Object.hasOwn(selections, activeSelectionKey) ? selections[activeSelectionKey] : null;
+  function chooseVisuals(next: VisualSelection) {
+    setSelections(old => ({ ...old, [activeSelectionKey]: next }));
+  }
   const inspectedSource = inspecting ? replay?.source : undefined;
   const editorCode = inspectedSource?.code ?? source;
   const editorKey = inspectedSource?.key ?? docKey;
@@ -164,7 +190,7 @@ function App() {
   const issue = writing && draftIssue?.source === source ? draftIssue.step : undefined;
   const editorStep = issue ?? (editorMatches ? step : undefined);
   const activeWorkspaceTab = writing ? 'code' : inspectFullscreen && mobile ? 'visualize' : workspaceTab;
-  const stageVisible = stageKeys.some(key => inspectViews[key]) || inspectFullscreen && pinnedVariables.size > 0;
+  const stageVisible = selection !== null || stageKeys.some(key => inspectViews[key]) || inspectFullscreen && pinnedVariables.size > 0;
   const frame = step?.F.at(-1);
   const changes = inspecting && step && previous && showStepNote && step.F.length === previous.F.length ? diffs(previous, step) : [];
   const best = replay?.matches[0];
@@ -195,7 +221,8 @@ function App() {
     const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [mode, mobile, workspaceTab, inspectFullscreen]);
-  useEffect(() => { if (writing && !Engine.ready) Engine.init(); }, [writing]);
+  useEffect(() => { if (writing && !Engine.ready) void Engine.init(); }, [writing]);
+  useEffect(() => { if (writing && consoleResult && !Engine.ready) void Engine.init(); }, [writing, consoleResult]);
 
   const enterInspectFullscreen = useCallback((native = true) => {
     const element = workspace.current;
@@ -211,16 +238,39 @@ function App() {
     }).catch(() => {});
   }, []);
 
-  const run = useCallback(async (document: DocumentSource, destination: RunDestination | null = 'watch', intro = false) => {
+  const run = useCallback(async (document: DocumentSource, destination: RunDestination | null = 'watch', intro = false, interactive = false, outputOnly = false) => {
     const id = ++request.current;
     const origin = modeRef.current;
     lastRequest.current = document;
+    setTerminalPrompt(null);
+    setTerminalOutput('');
+    setConsoleResult(undefined);
     dispatch({ type: 'run' });
     try {
       const sample = catalogDocument(document.key)?.code === document.code;
-      const trace = await Engine.run(document.code, { sample });
+      const trace = await Engine.run(document.code, {
+        sample, outputOnly,
+        onOutput: interactive ? (output: string) => { if (id === request.current) setTerminalOutput(output); } : undefined,
+        onPrompt: interactive ? (output: string, limit: number, send: (line: string) => boolean) => {
+          if (id !== request.current) return;
+          setTerminalOutput(output);
+          setTerminalPrompt({ limit, send: line => {
+            if (!send(line)) return false;
+            setTerminalPrompt(null);
+            setTerminalOutput(output + line + '\n');
+            return true;
+          } });
+        } : undefined,
+      });
       if (id !== request.current) return;
       if (!trace) throw Error('Run interrupted. Select Run to try again.');
+      if (outputOnly) {
+        const finalStep = trace.at(-1);
+        setConsoleResult(finalStep);
+        setDraftIssue(finalStep?.syntax ? { source: document.code, step: finalStep } : null);
+        dispatch({ type: 'console-ready' });
+        return;
+      }
       const result = createReplay(id, document, trace);
       if (!sample && result.steps[0]?.syntax) {
         setDraftIssue({ source: document.code, step: result.steps[0] });
@@ -231,6 +281,8 @@ function App() {
       setFocusedVariable('');
       setPinnedVariables(noPins);
       setHiddenVariables(new Set());
+      setInspectView('visuals');
+      setInspectTreeFit(true);
       const same = visibleDocument.current.key === document.key && visibleDocument.current.code === document.code;
       const showWatch = (destination === 'watch' || intro) && same && origin === modeRef.current && !result.steps[0]?.syntax;
       dispatch({ type: 'ready', replay: result, watch: showWatch, allSteps: watchStepsPreference.current ?? Boolean(document.lesson) });
@@ -241,13 +293,21 @@ function App() {
       }
     } catch (error) {
       if (id !== request.current) return;
-      lastRequest.current = undefined;
+      if (origin !== 'write') lastRequest.current = undefined;
       dispatch({ type: 'error', error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      if (id === request.current) setTerminalPrompt(null);
     }
   }, [enterInspectFullscreen, navigate]);
 
   useEffect(() => {
-    const restore = () => {
+    let cancelled = false;
+    const restore = async () => {
+      const hash = location.hash;
+      if (!interviewModule && isInterviewLesson()) {
+        await loadInterview().catch(() => {});
+        if (cancelled || location.hash !== hash) return;
+      }
       const target = readMode();
       modeRef.current = target;
       if (target === 'write') setDocKey(myCode);
@@ -265,15 +325,16 @@ function App() {
     window.addEventListener('popstate', restore);
     window.addEventListener('hashchange', restore);
     return () => {
+      cancelled = true;
       window.removeEventListener('popstate', restore);
       window.removeEventListener('hashchange', restore);
     };
   }, [pause, run]);
+  useEffect(() => { if (mode === 'interview') setOpenedInterview(true); }, [mode]);
 
   useEffect(() => {
     const initial = readMode();
     if (initial === 'library' || initial === 'interview' || initial === 'write') return;
-    Engine.init();
     const original = readCatalogDocument(initial);
     if (original) {
       void run(catalogDraft(original), null, initial === 'watch');
@@ -283,15 +344,6 @@ function App() {
       void run({ key: firstSample, code: SAMPLES[firstSample] }, null, initial === 'watch');
     }
   }, [run]);
-  useEffect(() => {
-    if (!prefs.live || !writing || !source.trim() || source === original?.code) return;
-    const alreadyRun = () => lastRequest.current?.key === docKey && lastRequest.current.code === source;
-    if (alreadyRun()) return;
-    const timer = window.setTimeout(() => {
-      if (!alreadyRun()) void run(documentSource, null);
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [docKey, documentSource, original, prefs.live, run, source, writing]);
   useEffect(() => saveStored(draftKey, draft), [draft]);
   useEffect(() => saveStored(catalogDraftKey, catalogDrafts), [catalogDrafts]);
   useEffect(() => saveStored(preferencesKey, prefs), [prefs]);
@@ -355,15 +407,13 @@ function App() {
     else replaceDialog.current?.close();
   }, [replacement]);
 
-  function setCallView(key: 'calls' | 'stack', value: boolean) {
-    setPrefs(old => ({ ...old, views: { ...old.views, [key]: value },
-      ...(key === 'calls' ? { explicitTree: value } : { explicitStack: value }) }));
+  function setStackView(value: boolean) {
+    setPrefs(old => ({ ...old, views: { ...old.views, stack: value }, explicitStack: value }));
   }
   const toggle = (key: ViewKey) => {
-    if (key === 'calls' || key === 'stack') setCallView(key, !inspectViews[key]);
+    if (key === 'stack') setStackView(!inspectViews[key]);
     else setPrefs(old => ({ ...old, views: { ...old.views, [key]: !old.views[key] } }));
   };
-  const watchTree = prefs.views.calls && ((!replay?.watch.backtracking && !replay?.source.lesson) || prefs.explicitTree === true);
   const watchStack = prefs.views.stack && prefs.explicitStack === true;
   function choosePreset(preset: Preset) {
     setPrefs(old => ({ ...old, ...presets[preset] }));
@@ -420,7 +470,7 @@ function App() {
   function runCurrent(destination: RunDestination = writing ? 'output' : 'inspect') {
     if (!source.trim() || pending) return;
     if (destination === 'output') {
-      void run(documentSource, null);
+      void run(documentSource, null, false, true, true);
       return;
     }
     if (writing && sameSource && !playback.error) {
@@ -435,12 +485,12 @@ function App() {
       }
       return;
     }
-    void run(documentSource, destination);
+    void run(documentSource, destination, false, writing);
   }
   function runUpdatedDraft() {
     if (!draft.trim() || pending) return;
     openMyCode();
-    void run({ key: myCode, code: draft }, 'inspect');
+    void run({ key: myCode, code: draft }, 'inspect', false, true);
   }
   function inspectMoment(output = false) {
     setWorkspaceTab(output ? 'inspect' : 'visualize');
@@ -467,7 +517,7 @@ function App() {
     return () => window.removeEventListener('keydown', keyboard);
   });
 
-  const runMessage = pending ? (Engine.ready || source === original?.code ? 'Tracing execution…' : 'Starting Python…')
+  const runMessage = pending ? (terminalPrompt ? 'Waiting for input…' : pythonReady || source === original?.code ? 'Running Python…' : 'Starting Python…')
     : playback.error || (sameSource ? '' : replay ? (replay.source.key === docKey ? 'Code changed · Run to update' : 'Showing previous replay · Run to update') : '');
 
   function setNavbarHidden(hidden: boolean) {
@@ -483,13 +533,15 @@ function App() {
     <header className="topbar" id="app-navbar" hidden={inspectFullscreen || navbarHidden} inert={immersed}>
       <div className="identity"><span className="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">
         <path d="M3 19h18M5 16v-4m5 4V7m5 9v-7m5 7V4" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
-      </svg></span><div><h1>dryrun<span>.</span></h1><p>Python visualizer</p></div></div>
+      </svg></span><h1>dryrun<span>.</span></h1></div>
       <nav className="product-nav" aria-label="Dryrun pages">
         <button type="button" aria-current={mode === 'library' || mode === 'interview' ? 'page' : undefined} onClick={() => navigate('library')}><BookOpen /><span>Examples</span></button>
-        <button type="button" aria-current={writing ? 'page' : undefined} onClick={openMyCode}><CodeXml /><span>Custom code</span></button>
-        <button type="button" disabled={!replay} aria-current={inspecting ? 'page' : undefined} onClick={() => { if (!inspecting) inspectMoment(); }}><ListTree /><span>Inspect</span></button>
-        <button type="button" disabled={!replay} onClick={() => { if (!inspecting) inspectMoment(); enterInspectFullscreen(); }}><Maximize /><span>Inspect fullscreen</span></button>
-        <button type="button" disabled={!replay || Boolean(replay.steps[0]?.syntax)} aria-current={watching ? 'page' : undefined} onClick={() => navigate('watch', replay?.source)}><Activity /><span>Watch</span></button>
+        <button type="button" aria-current={writing ? 'page' : undefined} onClick={openMyCode} onPointerEnter={preloadPython} onFocus={preloadPython}><CodeXml /><span>Custom code</span></button>
+        {replay && (writing || inspecting || watching) && <>
+          <button type="button" aria-current={inspecting ? 'page' : undefined} onClick={() => { if (!inspecting) inspectMoment(); }}><ListTree /><span>Visualize</span></button>
+          <button type="button" onClick={() => { if (!inspecting) inspectMoment(); enterInspectFullscreen(); }}><Maximize /><span>Visualize in full screen</span></button>
+          {!replay.steps[0]?.syntax && <button type="button" aria-current={watching ? 'page' : undefined} onClick={() => navigate('watch', replay.source)}><Activity /><span>Watch</span></button>}
+        </>}
       </nav>
       <div className="top-actions">
         <button type="button" className="icon-button theme-toggle" aria-label="Dark mode" aria-pressed={Boolean(prefs.dark)}
@@ -498,6 +550,7 @@ function App() {
         <button ref={hideNavbar} type="button" className="icon-button" aria-label="Hide navbar" title="Hide navbar"
           aria-controls="app-navbar" aria-expanded={true} onClick={() => setNavbarHidden(true)}><PanelTopClose /></button>
         {inspecting && <Popover title="View" icon={<Settings2 />}>{close => <>
+          <VisualPicker source={editorCode} selection={selection} onChange={chooseVisuals} />
           <div className="popover-heading">Layout <span>{activePreset ?? 'Custom'}</span></div>
           <div className="presets" aria-label="Layout presets">
             {(['Learn', 'Debug', 'Focus'] as const).map(preset => <button type="button" className="button neutral" key={preset}
@@ -509,7 +562,6 @@ function App() {
             {primaryOptions.map(([key, label]) => <label key={key}><input type="checkbox" checked={inspectViews[key]} onChange={() => toggle(key)} />{label}</label>)}
             <label><input type="checkbox" checked={prefs.follow} onChange={() => setPrefs(old => ({ ...old, follow: !old.follow }))} />Follow execution</label>
             {!mobile && <label><input type="checkbox" checked={prefs.inspector} onChange={() => setPrefs(old => ({ ...old, inspector: !old.inspector }))} />Inspector</label>}
-            <small className="preset-summary">Call tree and call stack changes also apply in Watch.</small>
           </fieldset>
           <details className="advanced"><summary>Advanced visualizations</summary><fieldset className="view-options" aria-label="Visualization families">
             {rendererOptions.map(([key, label]) => <label key={key}><input type="checkbox" checked={prefs.views[key]} onChange={() => toggle(key)} />{label}</label>)}
@@ -523,7 +575,9 @@ function App() {
       onClick={() => setNavbarHidden(false)}><PanelTopOpen /></button>}
 
     <Library active={mode === 'library'} onExample={chooseSample} onWrite={openMyCode} onInterview={() => navigate('interview')} />
-    <InterviewCatalog active={mode === 'interview'} onBack={openExamples} onLesson={openCatalogDocument} />
+    {(openedInterview || mode === 'interview') && <Suspense fallback={mode === 'interview' ? <p className="library-page" role="status">Loading interview problems…</p> : null}>
+      <InterviewCatalog active={mode === 'interview'} onBack={openExamples} onLesson={openCatalogDocument} />
+    </Suspense>}
     <nav className="workspace-tabs" hidden={!inspecting || inspectFullscreen} aria-label="Workspace sections">
       {workspaceTabs.map(([key, label, Icon]) => <button type="button" key={key} aria-current={workspaceTab === key ? 'page' : undefined}
         onClick={() => setWorkspaceTab(key)}><Icon />{label}</button>)}
@@ -532,18 +586,29 @@ function App() {
     <main ref={workspace} className={'workspace' + (writing ? ' write-workspace' : '') + (inspectFullscreen ? ' inspect-fullscreen' : '')}
       hidden={!inspecting && !writing} data-tab={activeWorkspaceTab}
       role={inspectFullscreen ? 'dialog' : undefined} aria-modal={inspectFullscreen || undefined}
-      aria-label={inspectFullscreen ? 'Inspect fullscreen' : undefined}
+      aria-label={inspectFullscreen ? 'Visualize in full screen' : undefined}
       aria-description={inspectFullscreen ? 'Use the playback controls below the workspace. Press Escape to leave.' : undefined}>
-      <Group className="workspace-group" id="workspace-split" groupRef={split} disabled={mobile || writing} defaultLayout={horizontal}
-        onLayoutChanged={(layout, meta) => { if (!mobile && !writing && meta.isUserInteraction) { setHorizontal(layout); saveStored(layoutKey + 'horizontal', layout); } }}>
+      <div className="workspace-content" role={writing ? 'complementary' : undefined} aria-label={writing ? 'Run your Python' : undefined}>
+      {writing && <WriteToolbar source={source} pending={pending} onRun={runCurrent}
+        selection={selection} onSelection={chooseVisuals} onStop={() => {
+          ++request.current;
+          Engine.stop();
+          setTerminalPrompt(null);
+          dispatch({ type: 'error', error: 'Run stopped.' });
+        }} />}
+      <Group key={writing ? 'write' : 'inspect'} className="workspace-group" id={writing ? 'write-split' : 'workspace-split'}
+        groupRef={writing ? undefined : split} disabled={mobile} defaultLayout={writing ? writeLayout : horizontal}
+        onLayoutChanged={(layout, meta) => {
+          if (mobile || !meta.isUserInteraction) return;
+          if (writing) { setWriteLayout(layout); saveStored(layoutKey + 'write', layout); }
+          else { setHorizontal(layout); saveStored(layoutKey + 'horizontal', layout); }
+        }}>
         <Panel id="editor" className="editor-panel" minSize="270px">
           <section className="pane editor-pane" aria-label="Code editor">
-            <div className="pane-header"><div className="pane-title"><CodeXml /><h2 tabIndex={-1}>{writing ? original?.title ?? original?.key ?? 'My code' : editorKey === myCode ? 'Run source' : inspectedSource?.title ?? editorKey}</h2><span className="badge">Python</span></div>
-              {writing
-                ? <label className="live-run"><input type="checkbox" checked={prefs.live} onChange={() => setPrefs(old => ({ ...old, live: !old.live }))} />Live run</label>
-                : <button type="button" className="button compact neutral" onClick={() => loadDraft(editorCode)}>Edit a copy</button>}
+            <div className="pane-header"><div className="pane-title"><CodeXml /><h2 tabIndex={-1}>{writing ? original?.title ?? original?.key ?? 'main.py' : editorKey === myCode ? 'Run source' : inspectedSource?.title ?? editorKey}</h2>{!writing && <span className="badge">Python</span>}</div>
+              {!writing && <button type="button" className="button compact neutral" onClick={() => loadDraft(editorCode)}>Edit a copy</button>}
             </div>
-            <Suspense fallback={<div className="python-editor editor-loading" role="status">Loading editor…</div>}>
+            {(writing || inspecting) && <Suspense fallback={<div className="python-editor editor-loading" role="status">Loading editor…</div>}>
               <PythonEditor key={editorKey + ':' + writing + ':' + editorRevision + ':' + (inspecting ? replay?.id : '')}
                 source={editorCode} readOnly={!writing} onChange={value => {
                 if (original) setCatalogDrafts(old => ({ ...old, [original.key]: value }));
@@ -552,7 +617,7 @@ function App() {
               }} onRun={() => { if (writing) runCurrent(); }} step={inspecting || writing ? editorStep : undefined}
                 previous={(inspecting || writing) && editorMatches ? previous : undefined}
                 showHighlights={prefs.views.highlight} follow={prefs.follow} />
-            </Suspense>
+            </Suspense>}
             <div className="editor-footer">
               <span>{editorCode.includes('\n') ? editorCode.split('\n').length + ' lines' : '1 line'}</span>
               {writing && <span id="python-editor-shortcuts" className="editor-shortcuts" title="Press Escape then Tab to move focus out of the editor."><kbd>Ctrl</kbd> + <kbd>Space</kbd> for suggestions<span className="sr-only">. Press Escape then Tab to leave the editor.</span></span>}
@@ -561,11 +626,12 @@ function App() {
             {(inspecting || writing) && editorStep?.error && <div className="editor-error" role="status"><CircleAlert /><span>Line {editorStep.l || '—'}{editorStep.syntax?.column ? ', column ' + editorStep.syntax.column : ''} · {editorStep.error}</span></div>}
           </section>
         </Panel>
-        <Separator className="splitter vertical-splitter" id="resize-editor" aria-label="Resize editor and visualization" />
-        <Panel id="results" className="results-panel" minSize="330px">
-          {writing && <WriteGuide source={source} pending={pending} pendingMessage={runMessage}
-            error={playback.error || issue?.error || (sameSource ? replay?.steps.at(-1)?.error ?? '' : '')}
-            output={sameSource && !issue && !playback.error ? replay?.steps.at(-1)?.out : undefined} onRun={runCurrent} />}
+        <Separator className="splitter vertical-splitter" id="resize-editor" aria-label={writing ? 'Resize editor and console' : 'Resize editor and visualization'} />
+        <Panel id="results" className="results-panel" minSize={writing ? '255px' : '330px'}>
+          {writing && <WriteConsole pending={pending} pendingMessage={runMessage}
+            terminalOutput={terminalMatches ? terminalOutput : ''} prompt={terminalMatches ? terminalPrompt : null}
+            error={playback.error || issue?.error || (terminalMatches ? consoleResult?.error : undefined) || (sameSource ? replay?.steps.at(-1)?.error ?? '' : '')}
+            output={terminalMatches && consoleResult ? consoleResult.out : sameSource && !issue && !playback.error ? replay?.steps.at(-1)?.out : undefined} />}
           <div className="inspect-results" hidden={!inspecting}>
           <Group className="results-group" id="results-split" orientation="vertical" groupRef={stacked} disabled={mobile || !inspecting || inspectFullscreen} defaultLayout={vertical}
             onLayoutChanged={(layout, meta) => {
@@ -577,8 +643,9 @@ function App() {
             <Panel id="visualization" className="visualization-panel" minSize="195px">
               <section className="pane visualization" aria-label="Visualization">
                 <div className="pane-header visualization-header">
-                  <div className="pane-title"><Activity /><h2>Execution state</h2>{step?.done && <span className="badge success">Complete</span>}</div>
+                  <PlaybackTabs id="inspect-view" view={inspectView} onChange={setInspectView} />
                   <div className="stage-actions">
+                    {step?.done && <span className="badge success">Complete</span>}
                     {!inspectFullscreen && replay?.source.key.startsWith('interview:') && <a href="#interview" className="button neutral compact inspect-study-back"
                       onClick={event => { event.preventDefault(); navigate('interview'); }}>Back to study plan</a>}
                     {!inspectFullscreen && step?.done && step.out && <button type="button" className="button neutral compact"
@@ -591,8 +658,8 @@ function App() {
                       aria-pressed={showFullscreenVariables} aria-controls={showFullscreenVariables ? 'inspect-fullscreen-variables' : undefined}
                       onClick={() => setPrefs(old => ({ ...old, inspectFullscreenVariables: !old.inspectFullscreenVariables }))}><Variable /><span>Variables</span></button>}
                     {(!mobile || inspectFullscreen) && <button ref={inspectExpand} type="button" className="icon-button inspect-expand"
-                      aria-label={inspectFullscreen ? 'Exit Inspect fullscreen' : 'Fullscreen Inspect'}
-                      title={inspectFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen Inspect'}
+                      aria-label={inspectFullscreen ? 'Exit full screen' : 'Visualize in full screen'}
+                      title={inspectFullscreen ? 'Exit fullscreen (Esc)' : 'Visualize in full screen'}
                       onClick={inspectFullscreen ? exitInspectFullscreen : () => enterInspectFullscreen()}>
                       {inspectFullscreen ? <Minimize /> : <Maximize />}
                     </button>}
@@ -619,19 +686,22 @@ function App() {
                   {step.l > 0 && !step.error && !step.exc && !step.done && <span className="next-line">Runs next · line {step.l}</span>}
                   {!inspectFullscreen && changes.length > 0 && <div className="change-list">{changes.map((change, position) => <code key={position}>{change}</code>)}</div>}
                 </div>}
-                {showFullscreenVariables && <VariableSnapshot key={replay?.id} id="inspect-fullscreen-variables" label="Inspect fullscreen variables" fullscreen
+                {showFullscreenVariables && <VariableSnapshot key={replay?.id} id="inspect-fullscreen-variables" label="Full screen variables" fullscreen
                   pinned={pinnedVariables} onPin={togglePin}
                   step={step} previous={previous} hiddenVariables={hiddenVariables} onHideVariable={hideVariable} onRestoreVariables={restoreVariables} />}
-                {!stageVisible && <div className="empty-visual"><LayoutPanelTop /><p>Visualizations are hidden.</p>
+                {inspectView === 'calls' && <CallTreePanel id="inspect-view" replay={replay} index={index} motion={playback.motion} speed={prefs.speed}
+                  fit={inspectTreeFit} onFit={setInspectTreeFit} beat={replay?.watch.beats.find(beat => beat.index === index)} />}
+                {inspectView === 'visuals' && !stageVisible && <div className="empty-visual"><LayoutPanelTop /><p>Visualizations are hidden.</p>
                   <button className="button neutral compact" type="button" onClick={() => setPrefs(old => ({ ...old,
                     views: { ...old.views, ...Object.fromEntries(rendererOptions.map(([key]) => [key, true])) },
                   }))}>Show visualizations</button></div>}
-                <div className="stage-shell" hidden={!stageVisible}>
+                <div className="stage-shell" id="inspect-view-visuals-panel" hidden={!stageVisible || inspectView !== 'visuals'} role="tabpanel" aria-labelledby="inspect-view-visuals">
                   <Stage replay={replay} index={index} views={inspectViews} focus={focusedVariable} speed={prefs.speed} motion={playback.motion}
+                    selection={selection}
                     pinned={inspectFullscreen ? pinnedVariables : noPins}
-                    visible={inspecting && stageVisible && (!mobile || activeWorkspaceTab === 'visualize')} onInteract={pause} desktop={!mobile} />
+                    visible={inspecting && inspectView === 'visuals' && stageVisible && (!mobile || activeWorkspaceTab === 'visualize')} onInteract={pause} desktop={!mobile} />
                 </div>
-                {stageVisible && <div className="legend"><span><i /> Just changed</span><span><i /> Active index</span><span><i /> Value read</span></div>}
+                {stageVisible && inspectView === 'visuals' && <div className="legend"><span><i /> Just changed</span><span><i /> Active index</span><span><i /> Value read</span></div>}
               </section>
             </Panel>
             <Separator className="splitter horizontal-splitter" id="resize-inspector" aria-label="Resize visualization and inspector" />
@@ -647,6 +717,7 @@ function App() {
           </div>
         </Panel>
       </Group>
+      </div>
       {mobile && inspecting && step?.error && activeWorkspaceTab !== 'code' && <div className="mobile-status" role="status">{step.error}</div>}
       {inspectFullscreen && timeline}
     </main>
@@ -658,10 +729,11 @@ function App() {
       onDetail={allSteps => { pause(); setPrefs(old => ({ ...old, watchSteps: allSteps })); }}
       onSpeed={speed => setPrefs(old => ({ ...old, speed }))} onWrite={openMyCode} onInterview={() => navigate('interview')} onExamples={openExamples}
       onPause={pause} onInspect={inspectMoment}
-      desktop={!mobile} showTree={watchTree} showStack={watchStack} showVariables={Boolean(prefs.watchVariables)}
+      desktop={!mobile} showStack={watchStack} showVariables={Boolean(prefs.watchVariables)} selection={selection}
+      onSelection={chooseVisuals}
       pinned={pinnedVariables} onPin={togglePin}
       hiddenVariables={hiddenVariables} onHideVariable={hideVariable} onRestoreVariables={restoreVariables}
-      onTree={() => setCallView('calls', !watchTree)} onStack={() => setCallView('stack', !watchStack)}
+      onStack={() => setStackView(!watchStack)}
       onVariables={() => setPrefs(old => ({ ...old, watchVariables: !old.watchVariables }))} />
     {!inspectFullscreen && timeline}
     <dialog ref={replaceDialog} className="draft-dialog" onCancel={() => setReplacement(null)} aria-labelledby="replace-title">
@@ -672,4 +744,6 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+const root = createRoot(document.getElementById('root')!);
+if (isInterviewLesson()) void loadInterview().catch(() => {}).finally(() => root.render(<App />));
+else root.render(<App />);

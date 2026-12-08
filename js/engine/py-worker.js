@@ -1,6 +1,6 @@
 /* Runs inside a dedicated worker in the opaque, network-denied runner. */
 (() => {
-  const boot = async ({ wasm, stdlib, lock, tracer }) => {
+  const boot = async ({ wasm, stdlib, lock, tracer, snapshot }) => {
     const base = 'https://dryrun.invalid/';
     const assets = new Map([
       [base + 'pyodide.asm.wasm', [wasm, 'application/wasm']],
@@ -22,8 +22,11 @@
       }),
     });
     try {
-      const py = await loadPyodide({ indexURL: base, jsglobals: Object.create(null) });
-      py.runPython(tracer);
+      const py = await loadPyodide({
+        indexURL: base, jsglobals: Object.create(null),
+        _makeSnapshot: !snapshot, _loadSnapshot: snapshot,
+      });
+      if (!snapshot) py.runPython(tracer);
       return py;
     } finally {
       globalThis.fetch = nativeFetch;
@@ -36,16 +39,52 @@
     let py;
     try {
       py = await boot(data);
-      postMessage({ type: 'ready', version: py.runPython('sys.version.split()[0]') });
+      let snapshot;
+      if (!data.snapshot) {
+        try {
+          // This image is captured before the runner has received any user code.
+          snapshot = py._api.makeSnapshot().buffer;
+        } catch { /* The runtime can execute without a startup image. */ }
+      }
+      postMessage({ type: 'ready', version: py.runPython('sys.version.split()[0]'), snapshot }, snapshot ? [snapshot] : []);
     } catch {
       postMessage({ type: 'unavailable' });
       return;
     }
-    self.onmessage = async ({ data: { id, src } }) => {
+    self.onmessage = async ({ data: { id, src, outputOnly } }) => {
       self.onmessage = null;
       try {
         py.globals.set('USER_SRC', src);
-        const json = await py.runPythonAsync('await run_trace_async(USER_SRC)');
+        py.globals.set('RECORD_TRACE', !outputOnly);
+        let lastOutput = -Infinity;
+        let latestOutput = '';
+        let outputTimer;
+        const flushOutput = () => {
+          clearTimeout(outputTimer);
+          outputTimer = undefined;
+          lastOutput = performance.now();
+          postMessage({ type: 'stdout', id, output: latestOutput });
+        };
+        py.globals.set('SHOW_OUTPUT', output => {
+          latestOutput = output;
+          const delay = 32 - (performance.now() - lastOutput);
+          if (delay <= 0) flushOutput();
+          else outputTimer ??= setTimeout(flushOutput, delay);
+        });
+        const readLine = output => {
+          clearTimeout(outputTimer);
+          outputTimer = undefined;
+          return new Promise(resolve => {
+            self.onmessage = ({ data }) => {
+              if (data?.id !== id || data.type !== 'stdin' || typeof data.line !== 'string') return;
+              self.onmessage = null;
+              resolve(data.line);
+            };
+            postMessage({ type: 'prompt', id, output });
+          });
+        };
+        py.globals.set('READ_LINE', typeof WebAssembly.Suspending === 'function' ? readLine : false);
+        const json = await py.runPythonAsync('await run_trace_async(USER_SRC, read_line=READ_LINE, on_output=SHOW_OUTPUT, record=RECORD_TRACE)');
         if (typeof json !== 'string' || json.length > 24 * 1024 * 1024) {
           postMessage({ type: 'oversized', id });
           return;
