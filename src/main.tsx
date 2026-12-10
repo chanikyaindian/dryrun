@@ -671,11 +671,7 @@ function App() {
                 previous={(inspecting || writing) && editorMatches ? previous : undefined}
                 showHighlights={prefs.views.highlight} follow={prefs.follow} />
             </Suspense>}
-            <div className="editor-footer">
-              <span>{editorCode.includes('\n') ? editorCode.split('\n').length + ' lines' : '1 line'}</span>
-              {writing && <span id="python-editor-shortcuts" className="editor-shortcuts" title="Press Escape then Tab to move focus out of the editor."><kbd>Ctrl</kbd> + <kbd>Space</kbd> for suggestions<span className="sr-only">. Press Escape then Tab to leave the editor.</span></span>}
-              <span>{writing ? 'Draft saved on this device' : 'Recorded source'}</span>
-            </div>
+            {writing && <span id="python-editor-shortcuts" className="sr-only">Press Ctrl and Space for suggestions. Press Escape then Tab to leave the editor.</span>}
             {(inspecting || writing) && editorStep?.error && <div className="editor-error" role="status"><CircleAlert /><span>Line {editorStep.l || '—'}{editorStep.syntax?.column ? ', column ' + editorStep.syntax.column : ''} · {editorStep.error}</span></div>}
           </section>
         </Panel>

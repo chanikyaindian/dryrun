@@ -13,8 +13,7 @@
   --watch-ink: var(--ink); --watch-muted: var(--mu);
   --watch-accent: var(--accent); --watch-edge: var(--plot-line); --watch-line: var(--line); --watch-amber: var(--cue-line);
 }
-[data-theme="dark"] :is(.watch-table, .watch-values li, .decision-tree, .array-target code),
-[data-theme="dark"] .editor-pane > :is(.pane-header, .editor-footer) { background: var(--surface); }
+[data-theme="dark"] :is(.watch-table, .watch-values li, .decision-tree, .array-target code) { background: var(--surface); }
 [data-theme="dark"] :is(.watch-queue li, .watch-matrix td, .decision-tiles > li[data-used="true"], .topic-lane) {
   background: var(--panel-soft); color: var(--ink);
 }
