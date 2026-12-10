@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, CodeXml, ListTree, Maximize, Minimize, Minus, Pause, Play, Plus, RotateCcw, Settings2, Variable } from 'lucide-react';
 import { rp } from '../js/views/basic.js';
+import { displayEdges, graphLayout } from '../js/views/graph-layout.js';
 import { kind, netOf, pointLayout } from '../js/views/structures.js';
 import { arrayPointers, beatPosition, isAtom, linkedNodes, matrixRows, readIndices, scopeValue, searchState, type Beat, type Network, type Scene } from './watchModel';
 import type { Replay, Step } from './workspace';
@@ -125,19 +126,17 @@ function ArrayScene({ replay, step, beat, moving, speed, scene = replay.watch.sc
   </div>;
 }
 
-function GraphScene({ scene, step, current, processed, beat, moving, speed, zoom }: {
-  scene: Scene; step: Step; current: unknown; processed: Beat['node'][]; beat?: Beat; moving: boolean; speed: number; zoom: number;
+function GraphScene({ scene, step, current, processed, tracksVisits, components, beat, moving, speed, zoom }: {
+  scene: Scene; step: Step; current: unknown; processed: Beat['node'][]; components: Network['N'][];
+  tracksVisits: boolean; beat?: Beat; moving: boolean; speed: number; zoom: number;
 }) {
   const baseline = scene.network!;
   const snapshot = step.H[scene.id!];
   const graph = snapshot ? netOf(snapshot, step, 'graph') as Network | null : null;
-  const layout = useMemo(() => new Map(baseline.N.map((node, i) => {
-    const angle = i / baseline.N.length * Math.PI * 2 - Math.PI / 2;
-    return [node, [320 + Math.cos(angle) * 210, 186 + Math.sin(angle) * 125]];
-  })), [baseline]);
-  const radius = Math.min(24, 420 / Math.max(baseline.N.length, graph?.N.length ?? 0));
-  const extras = graph?.N.filter(node => !layout.has(node)) ?? [];
-  const point = (node: Network['N'][number]) => layout.get(node) ??
+  const layout = useMemo(() => graphLayout(baseline, 640, 372), [baseline]);
+  const radius = Math.min(24, layout.radius, 420 / Math.max(baseline.N.length, graph?.N.length ?? 0));
+  const extras = graph?.N.filter(node => !layout.positions.has(node)) ?? [];
+  const point = (node: Network['N'][number]) => layout.positions.get(node) ??
     [160 + (extras.indexOf(node) + 1) * 320 / (extras.length + 1), 186];
   const queueRef = scene.queue ? scopeValue(step, scene.queue) : undefined;
   const queue = queueRef && typeof queueRef === 'object' && queueRef.r ? step.H[String(queueRef.r)]?.v ?? [] : [];
@@ -149,11 +148,13 @@ function GraphScene({ scene, step, current, processed, beat, moving, speed, zoom
           <marker id="watch-arrow-active" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 10 5 0 10z" fill="var(--watch-accent)" /></marker>
         </defs>
         <g transform={'translate(320 186) scale(' + zoom + ') translate(-320 -186)'}>
-          {graph?.E.map(([from, to, weight], i) => {
+          {(graph ? displayEdges(graph) as Network['E'] : []).map(([from, to, weight], i) => {
             const [x1, y1] = point(from), [x2, y2] = point(to);
-            const active = Boolean(beat?.edge && Object.is(beat.edge[0], from) && Object.is(beat.edge[1], to));
+            const edge = beat?.edge;
+            const active = Boolean(edge && (Object.is(edge[0], from) && Object.is(edge[1], to) ||
+              !graph?.dir && Object.is(edge[1], from) && Object.is(edge[0], to)));
             const dx = x2 - x1, dy = y2 - y1, length = Math.hypot(dx, dy) || 1;
-            const marker = graph.dir || active ? active ? 'url(#watch-arrow-active)' : 'url(#watch-arrow)' : undefined;
+            const marker = graph?.dir ? active ? 'url(#watch-arrow-active)' : 'url(#watch-arrow)' : undefined;
             return <g key={i} className="watch-edge" data-active={active}>
               {Object.is(from, to) ? <path pathLength="1" d={'M' + (x1 - 13) + ' ' + (y1 - radius) + 'c-36 -40 58 -40 27 0'} markerEnd={marker} /> :
                 <line pathLength="1" x1={x1 + dx / length * (radius + 1)} y1={y1 + dy / length * (radius + 1)}
@@ -166,7 +167,7 @@ function GraphScene({ scene, step, current, processed, beat, moving, speed, zoom
             const active = Object.is(node, current);
             return <g key={i} transform={'translate(' + x + ' ' + y + ')'} className="watch-node" data-active={active}
               data-queued={queue.some(value => Object.is(node, value))} data-processed={processed.some(value => Object.is(node, value))}>
-              <title>{format(node)}{active ? ', current node' : ''}</title><circle r={radius} />
+              <title>{format(node)}{active ? ', current node' : processed.includes(node) ? ', visited' : ', unvisited'}</title><circle r={radius} />
               <text textAnchor="middle" dy=".35em" style={{ fontSize: Math.min(16, radius * .72) }}>{format(node).slice(0, 8)}</text>
             </g>;
           })}
@@ -174,8 +175,15 @@ function GraphScene({ scene, step, current, processed, beat, moving, speed, zoom
       </svg>
     </div>
     {scene.queue && <QueueScene queue={queue} beat={beat} step={step} moving={moving} speed={speed} />}
-    {processed.length > 0 && <div className="watch-queue watch-processed" aria-label="Removal order">
+    {scene.queue && processed.length > 0 && <div className="watch-queue watch-processed" aria-label="Removal order">
       <span>Removal order</span><ol>{processed.slice(-20).map((value, i) => <li key={i}>{format(value)}</li>)}</ol>
+    </div>}
+    {graph && <div className="graph-progress">
+      {tracksVisits && <span>{graph.N.filter(node => processed.includes(node)).length} of {graph.N.length} visited</span>}
+      <span className="graph-key"><span><i data-key="active" />Current</span>{(tracksVisits || scene.queue) && <span><i data-key="visited" />Visited</span>}</span>
+    </div>}
+    {!!components.length && <div className="graph-components" aria-label="Completed components">
+      <strong>Components</strong><ol>{components.map((group, i) => <li key={i}>[{group.map(format).join(', ')}]</li>)}</ol>
     </div>}
   </div>;
 }
@@ -373,7 +381,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
   const scene = replay?.watch.scene;
   const model = replay?.watch.backtracking;
   const topic = replay?.watch.topic;
-  const title = replay?.source.title ?? (replay?.source.key === 'my-code' ? topic?.name ?? 'Watch' : replay?.source.key ?? 'Watch');
+  const title = replay?.source.title ?? (replay?.source.key === 'my-code' ? topic?.name ?? 'Custom code' : replay?.source.key ?? 'Watch');
   const position = beatPosition(beats, index);
   const nearest = beats[position];
   const beat = nearest?.index === index ? nearest : undefined;
@@ -402,6 +410,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     : beat?.kind === 'bounds' ? 'New range' : beat?.kind === 'probe' ? 'Probe'
     : beat?.kind === 'enqueue' || beat?.kind === 'dequeue' ? 'Queue update'
     : beat?.kind === 'call' ? 'Call' : beat?.kind === 'return' ? 'Return'
+    : beat?.kind === 'visit' ? 'Node visited' : beat?.kind === 'component' ? 'Component saved'
     : beat?.kind === 'write' ? 'State update' : beat?.kind === 'link' ? 'Link update' : beat?.kind === 'error' ? 'Exception'
     : beat?.kind === 'output' ? 'Output' : done && step?.done ? 'Finished' : allSteps ? 'Execution step' : 'Playback';
   const sourceLine = cue?.line ?? (beat && ['compare', 'swap', 'bounds', 'probe', 'write', 'enqueue', 'dequeue', 'link'].includes(beat.kind)
@@ -415,7 +424,9 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     if (value && typeof value === 'object' && value.r) selected.set(String(value.r), name);
   }
   if (full) for (const [id, name] of pinned) if (selection !== null || id !== scene?.id) selected.set(id, name);
-  const processed = scene?.kind === 'graph' ? beats.slice(0, position + 1).filter(event => event.kind === 'dequeue').map(event => event.node) : [];
+  const processed = scene?.kind === 'graph' ? scene.queue
+    ? beats.slice(0, position + 1).filter(event => event.kind === 'dequeue').map(event => event.node)
+    : replay?.watch.graphVisits.filter(visit => visit.index <= index).map(visit => visit.node) ?? [] : [];
   const leave = () => {
     settings.current?.removeAttribute('open');
     const node = surface.current;
@@ -481,10 +492,11 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     };
   }, [full, onFullscreen]);
 
+  const narration = replay ? narrateStep(replay, index, lines) : 'Choose an example or run your own code.';
   const caption = <div className="watch-operation" data-error={beat?.kind === 'error'}>
     <div className="operation-label"><i />{operation}{decision ? <span>{decisionLocation(decision)}</span> : sourceLine ? <span>Line {sourceLine}</span> : null}</div>
     <p className="watch-caption" aria-live={playing ? 'off' : 'polite'}>
-      {replay ? narrateStep(replay, index, lines) : 'Choose an example or run your own code.'}
+      {operation === 'Output' ? narration.replace(/^Output · /, '') : narration}
     </p>
   </div>;
 
@@ -494,8 +506,10 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     <div className="watch-canvas" data-scene={scene?.kind} data-moving={motion} data-view={view}>
       <div className="scene-body">
         <div className="watch-step-panel">
-          <h2 className="sr-only">{title}</h2>
-          <PlaybackTabs id="watch-view" view={view} onChange={setView} />
+          <div className="watch-step-header">
+            <PlaybackTabs id="watch-view" view={view} onChange={setView} />
+            <h2 tabIndex={-1}>{title}</h2>
+          </div>
           {caption}
         </div>
         {showingTree ? <CallTreePanel id="watch-view" replay={replay} index={index} motion={motion} speed={speed} fit={fitTree} onFit={setFitTree} beat={beat} /> :
@@ -506,7 +520,9 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
             !replay || !scene || !sceneStep ? <p className="scene-empty">Run Python code to start playback.</p> :
             scene.kind === 'array' || scene.kind === 'search' ? <ArrayScene replay={replay} step={sceneStep} beat={beat} moving={motion} speed={speed} /> :
             scene.kind === 'queue' ? <QueueScene queue={sceneStep.H[scene.id!]?.v ?? []} beat={beat} step={sceneStep} moving={motion} speed={speed} /> :
-            scene.kind === 'graph' ? <GraphScene scene={scene} step={sceneStep} current={replay.watch.currentNodes.get(index)} processed={processed} beat={beat} moving={motion} speed={speed} zoom={zoom} /> :
+            scene.kind === 'graph' ? <GraphScene scene={scene} step={sceneStep} current={step?.done ? undefined : replay.watch.currentNodes.get(index)}
+              processed={processed} tracksVisits={replay.watch.graphVisits.length > 0}
+              components={replay.watch.graphComponents.filter(group => group.index <= index).map(group => group.nodes)} beat={beat} moving={motion} speed={speed} zoom={zoom} /> :
             scene.kind === 'linked' ? <LinkedScene scene={scene} step={sceneStep} beat={beat} moving={motion} speed={speed} /> :
             model ? <div className="decision-lesson">
               <DecisionState model={model} index={index} decision={beat?.decision} moving={motion} />
@@ -551,7 +567,8 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     <div className="watch-dock playback-controls" role="group" aria-label="Watch playback">
       <div className="watch-transport">
         <button type="button" className="watch-icon watch-step" title={allSteps ? 'Previous step' : 'Previous event'} aria-label={allSteps ? 'Previous step' : 'Previous event'} disabled={!count || index <= first} onClick={() => onMove(-1)}><ChevronLeft /></button>
-        <button type="button" className="watch-play" aria-label={playing ? 'Pause' : done && canPlay ? 'Replay' : 'Play'} disabled={!canPlay} onClick={onPlay}>
+        <button type="button" className="watch-play" aria-label={playing ? 'Pause' : done && canPlay ? 'Replay' : 'Play'}
+          title={playing ? 'Pause' : done && canPlay ? 'Replay' : 'Play'} disabled={!canPlay} onClick={onPlay}>
           {playing ? <Pause /> : done ? <RotateCcw /> : <Play />}
         </button>
         <button type="button" className="watch-icon watch-step" title={allSteps ? 'Next step' : 'Next event'} aria-label={allSteps ? 'Next step' : 'Next event'} disabled={done} onClick={() => onMove(1)}><ChevronRight /></button>

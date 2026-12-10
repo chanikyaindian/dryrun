@@ -1,3 +1,4 @@
+import { pythonAssets } from './python-runtime';
 import { expect, test } from '@playwright/test';
 import { openWatchOptions, seekWatchCheckpoint } from './watch-helpers';
 import { interviewCatalog } from '../js/interview-catalog.js';
@@ -27,7 +28,7 @@ test('Top Interview 150 has a walkthrough for every problem and filters the offi
 
 test('the study plan keeps filters and restores the lesson button after Visualize Focus', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/#interview');
   const search = page.getByRole('searchbox', { name: 'Find interview problems' });
   await page.getByRole('combobox', { name: 'Difficulty' }).selectOption('Hard');
@@ -59,7 +60,7 @@ test('the study plan keeps filters and restores the lesson button after Visualiz
 test('walkthrough pointers follow their own arrays and slide with the window', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.route(pythonAssets, route => route.abort());
   await page.goto('/#watch?lesson=merge-sorted-array');
   await page.getByRole('combobox', { name: 'Playback detail' }).selectOption('highlights');
   await seekWatchCheckpoint(page, interviewDocument('interview:merge-sorted-array')!, 'First take from right');
@@ -103,7 +104,7 @@ test('walkthrough pointers follow their own arrays and slide with the window', a
 
 test('Watch all steps and fullscreen Visualize share the trace position and explanation', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.route(pythonAssets, route => route.abort());
   await page.addInitScript(() => {
     Object.defineProperty(Element.prototype, 'requestFullscreen', { value: () => Promise.reject(Error('Unavailable')) });
   });
@@ -156,7 +157,7 @@ for (const start of [0, 25, 50, 75, 100, 125]) {
   test(`problems ${start + 1}–${start + 25} run offline and share checkpoints with Visualize`, async ({ page }) => {
     test.setTimeout(150000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+    await page.context().route(pythonAssets, route => route.abort());
     await page.goto('/#interview');
     const lessons: Record<string, { output: string }> = interviewLessons;
     for (const [, title, slug] of interviewCatalog.slice(start, start + 25)) {

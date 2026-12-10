@@ -60,12 +60,12 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
     search.current?.focus({ preventScroll: true });
   }
 
-  return <main ref={page} className="library-page interview-page" hidden={!active} aria-labelledby="interview-title">
+  return <main ref={page} className="library-page interview-page" hidden={!active} aria-labelledby="interview-title" tabIndex={-1}>
     <div className="interview-sheet">
       <header className="interview-heading">
         <a className="interview-back" href="#" onClick={event => { event.preventDefault(); onBack(); }}><ArrowLeft size={15} />Examples</a>
-        <h2 ref={heading} id="interview-title" tabIndex={-1}>Top Interview 150</h2>
-        <p>Open a Python solution to run it, edit it, or follow it step by step.</p>
+        <h1 ref={heading} id="interview-title" tabIndex={-1}>Top Interview 150</h1>
+        <p>Select Watch to open the Python solution in Custom code. From there, run it, edit it, or follow it step by step.</p>
         <div className="interview-meta">
           {ready < problems.length && <span><strong>{problems.length}</strong> problems</span>}
           <span><strong>{ready}</strong> runnable walkthroughs</span>
@@ -99,10 +99,11 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
             const document = interviewDocument(prefix + problem.slug);
             return <li className="interview-row" key={problem.slug}>
               <span className="interview-number">{problem.id}</span>
-              <a className="interview-problem" href={'https://leetcode.com/problems/' + problem.slug + '/'} target="_blank" rel="noreferrer">{problem.title}<ExternalLink size={13} aria-hidden="true" /></a>
+              <a className="interview-problem" href={'https://leetcode.com/problems/' + problem.slug + '/'} target="_blank" rel="noreferrer"
+                aria-description="Opens the LeetCode problem in a new tab">{problem.title}<ExternalLink size={13} aria-hidden="true" /></a>
               <span className="interview-difficulty" data-difficulty={problem.difficulty}>{problem.difficulty}</span>
               {document ? <button type="button" className="button neutral compact interview-watch" data-lesson={document.key}
-                aria-label={'Watch ' + problem.title} onClick={() => openLesson(document)}><Play size={14} />Watch</button> :
+                aria-label={'Watch ' + problem.title} aria-description="Opens the solution in Custom code" onClick={() => openLesson(document)}><Play size={14} />Watch</button> :
                 <span className="interview-status">Problem link</span>}
             </li>;
           })}</ul>

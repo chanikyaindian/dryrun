@@ -1,20 +1,26 @@
 import workerSource from './py-worker.js?raw';
 import tracerUrl from '../../py/tracer.py?url&no-inline';
+import loaderUrl from 'pyodide/pyodide.js?url&no-inline';
+import asmUrl from 'pyodide/pyodide.asm.js?url&no-inline';
+import wasmUrl from 'pyodide/pyodide.asm.wasm?url&no-inline';
+import stdlibUrl from 'pyodide/python_stdlib.zip?url&no-inline';
+import lockUrl from 'pyodide/pyodide-lock.json?url&no-inline';
 
-export const runtimeUrl = 'https://cdn.jsdelivr.net/pyodide/v0.29.5/full/';
-const integrity = {
-  'pyodide.js': 'sha256-f4MqNQJAJj2ZRqnDyHf3vNq2w31txl9yzTvlkF3KYt0=',
-  'pyodide.asm.js': 'sha256-NWxC9p4WlTl+nYZwvTwuZ4JIzeduGL2uFzHoSFN7R9c=',
-  'pyodide.asm.wasm': 'sha256-VDCaWiz9dXsfD9vJCTySUD97NBUAEQMp2TJIcYORJxg=',
-  'python_stdlib.zip': 'sha256-gx/R5TUIS5cvh8ajUnXePSNu/VFm9ed86JSXcQY15zw=',
-  'pyodide-lock.json': 'sha256-FNLC26EBJ3mZ4XE15lPY8VOJrRQ39T6uITvww83/cj0=',
-};
+const files = [
+  [loaderUrl, 'sha256-f4MqNQJAJj2ZRqnDyHf3vNq2w31txl9yzTvlkF3KYt0=', false],
+  [asmUrl, 'sha256-NWxC9p4WlTl+nYZwvTwuZ4JIzeduGL2uFzHoSFN7R9c=', false],
+  [wasmUrl, 'sha256-VDCaWiz9dXsfD9vJCTySUD97NBUAEQMp2TJIcYORJxg=', true],
+  [stdlibUrl, 'sha256-gx/R5TUIS5cvh8ajUnXePSNu/VFm9ed86JSXcQY15zw=', true],
+  [lockUrl, 'sha256-FNLC26EBJ3mZ4XE15lPY8VOJrRQ39T6uITvww83/cj0=', true],
+  [tracerUrl, undefined, false],
+];
 let loading;
+let assetsReady = false;
 let cleanSnapshot;
 
-async function load(url, hash, binary = false) {
+async function load(url, hash, binary, signal) {
   const response = await fetch(url, {
-    integrity: hash, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(25000),
+    integrity: hash, credentials: 'omit', redirect: 'error', signal,
   });
   if (!response.ok) throw Error('Python asset unavailable');
   return binary ? response.arrayBuffer() : response.text();
@@ -22,19 +28,18 @@ async function load(url, hash, binary = false) {
 
 function runtimeAssets() {
   if (loading) return loading;
-  const files = Object.entries(integrity).map(([file, hash]) =>
-    load(runtimeUrl + file, hash, !file.endsWith('.js')));
-  loading = Promise.all([...files, load(tracerUrl)]).then(([loader, asm, wasm, stdlib, lock, tracer]) => ({
-    script: [loader, asm, workerSource].join('\n'), wasm, stdlib, lock, tracer,
-  })).catch(error => {
-    loading = undefined;
-    throw error;
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
+  loading = Promise.all(files.map(([url, hash, binary]) => load(url, hash, binary, controller.signal)))
+    .then(([loader, asm, wasm, stdlib, lock, tracer]) => {
+      assetsReady = true;
+      return { script: [loader, asm, workerSource].join('\n'), wasm, stdlib, lock, tracer };
+    }).catch(error => {
+      controller.abort();
+      loading = undefined;
+      throw error;
+    }).finally(() => clearTimeout(timeout));
   return loading;
-}
-
-export function preloadPython() {
-  void runtimeAssets().catch(() => {});
 }
 
 export function createPythonRunner() {
@@ -48,12 +53,16 @@ export function createPythonRunner() {
   const { port1, port2 } = new MessageChannel();
   let terminated = false;
   let bootSnapshot;
+  let closeConnection;
   const runner = {
     onmessage: null,
     onerror: null,
+    oninitializing: null,
+    downloading: !assetsReady,
     postMessage(data) { port1.postMessage(data); },
     terminate() {
       terminated = true;
+      closeConnection?.();
       port1.close();
       port2.close();
       frame.remove();
@@ -62,9 +71,17 @@ export function createPythonRunner() {
 
   port1.onmessageerror = () => runner.onerror?.();
   frame.onerror = () => runner.onerror?.();
-  const connected = new Promise(resolve => {
+  const connected = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('Python sandbox did not respond')), 8000);
+    closeConnection = () => {
+      clearTimeout(timer);
+      reject(Error('Python sandbox closed'));
+    };
     port1.onmessage = event => {
-      if (event.data?.type === 'connected') resolve();
+      if (event.data?.type !== 'connected') return;
+      clearTimeout(timer);
+      closeConnection = undefined;
+      resolve();
     };
     frame.addEventListener('load', () => {
       if (terminated) return;
@@ -78,6 +95,7 @@ export function createPythonRunner() {
   });
   Promise.all([runtimeAssets(), connected]).then(([assets]) => {
     if (terminated) return;
+    runner.oninitializing?.();
     bootSnapshot = cleanSnapshot;
     port1.onmessage = message => {
       if (message.data?.type === 'ready') {

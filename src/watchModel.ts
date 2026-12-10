@@ -17,7 +17,7 @@ export type Scene = {
 };
 export type Beat = {
   index: number; label: string;
-  kind: 'start' | 'compare' | 'swap' | 'write' | 'link' | 'bounds' | 'probe' | 'dequeue' | 'enqueue' | 'call' | 'return' | 'output' | 'error' | 'finish' | 'topic' | Decision['kind'];
+  kind: 'start' | 'compare' | 'swap' | 'write' | 'link' | 'bounds' | 'probe' | 'visit' | 'component' | 'dequeue' | 'enqueue' | 'call' | 'return' | 'output' | 'error' | 'finish' | 'topic' | Decision['kind'];
   decision?: Decision;
   topic?: TopicEvent;
   cells?: number[]; entries?: unknown[]; grid?: { read: string[]; written: string[] }; node?: Atom; edge?: [Atom, Atom];
@@ -26,6 +26,7 @@ export type Beat = {
 };
 export type CallNode = { id: number; p?: number; k: number[]; born: number; end: number; lab: string; rv?: string };
 export type WatchModel = { scene: Scene; beats: Beat[]; currentNodes: Map<number, Atom>; sceneSteps: number[]; calls: CallNode[];
+  graphVisits: { index: number; node: Atom }[]; graphComponents: { index: number; nodes: Atom[] }[];
   relevance: Map<string, number>; indexNames: Map<string, Set<string>>; backtracking?: Backtracking; callPaths?: Map<number, string>; topic?: Topic };
 type Candidate = { id: string; name: string; reads: number; writes: number; pairs: number; swaps: number; size: number; flat: boolean; grid: boolean; deque: boolean; network?: Network };
 type HeapItem = Step['H'][string];
@@ -169,9 +170,9 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
         candidate.size = Math.max(candidate.size, item.v.length);
         candidate.flat ||= sequence(item) && item.v.length > 0;
         if (!candidate.flat) candidate.grid ||= Boolean(matrixRows(item, step));
-        if (graphNames.has(name) && (!candidate.network || candidate.network.N.length < item.v.length)) {
+        if (graphNames.has(name) && (!candidate.network?.E.length || candidate.network.N.length < item.v.length)) {
           const network = netOf(item, step, 'graph') as Network | null;
-          if (network && network.E.length && network.N.length <= 36) {
+          if (network && network.N.length && network.N.length <= 36) {
             candidate.network = network;
             candidate.name = name;
           }
@@ -289,6 +290,10 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
   }
   const beats: Beat[] = [];
   const currentNodes = new Map<number, Atom>();
+  const graphVisits: WatchModel['graphVisits'] = [];
+  const graphComponents: WatchModel['graphComponents'] = [];
+  const seenNodes = new Set<Atom>();
+  const savedComponents = new Set<string>();
   const sceneSteps: number[] = [];
   const callAt = new Map<number, (typeof calls)[number]>();
   // Several calls can unwind before the next snapshot. Use the last return
@@ -368,6 +373,37 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
       if (traversal && ref(scopeValue(previous, traversal[1])) === scene.id && isAtom(node) && scene.network?.N.includes(node)) {
         if (!Object.is(current, node)) action = { kind: 'probe', node, label: 'Explore the neighbors of ' + String(node) + '.' };
         current = node;
+      }
+      const nodes = scene.network!.N;
+      for (const frame of step.F) {
+        for (const [name, value] of Object.entries(frame.v)) {
+          const id = ref(value);
+          const collection = id ? step.H[id] : undefined;
+          if (!collection) continue;
+          if (/^(visited|seen|explored|vis)$/i.test(name) && collection.k === 's') {
+            for (const entry of collection.v) {
+              if (!isAtom(entry) || !nodes.includes(entry) || seenNodes.has(entry)) continue;
+              seenNodes.add(entry);
+              graphVisits.push({ index, node: entry });
+              const edge = scene.network!.E.find(([from, to]) => Object.is(from, current) && Object.is(to, entry));
+              current = entry;
+              action = { kind: 'visit', node: entry, edge: edge && [edge[0], edge[1]], label: 'Mark ' + String(entry) + ' as visited.' };
+            }
+          }
+          if (/^(connected_?components|components)$/i.test(name) && listLike(collection)) {
+            for (const entry of collection.v) {
+              const groupId = ref(entry as Value);
+              const group = groupId ? step.H[groupId] : undefined;
+              if (!listLike(group) || !group.v.length || !group.v.every(value => isAtom(value) && nodes.includes(value))) continue;
+              const key = JSON.stringify(group.v);
+              if (savedComponents.has(key)) continue;
+              savedComponents.add(key);
+              const members = group.v as Atom[];
+              graphComponents.push({ index, nodes: members });
+              action = { kind: 'component', label: 'Save component [' + members.map(String).join(', ') + '].' };
+            }
+          }
+        }
       }
       if (current !== undefined) currentNodes.set(index, current);
     }
@@ -486,7 +522,7 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
   if (!beats.length) beats.push({ index: 0, kind: 'start', label: 'Ready to play.' });
   const last = steps.length - 1;
   if (last > beats.at(-1)!.index) beats.push({ index: last, kind: 'finish', label: 'Execution complete.' });
-  return { scene, beats, currentNodes, sceneSteps, relevance, indexNames, calls: callForest, backtracking, callPaths: tracedBacktracking?.pathAtCall, topic };
+  return { scene, beats, currentNodes, sceneSteps, relevance, indexNames, calls: callForest, graphVisits, graphComponents, backtracking, callPaths: tracedBacktracking?.pathAtCall, topic };
 }
 
 export function beatPosition(beats: Beat[], index: number) {

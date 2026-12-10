@@ -1,6 +1,9 @@
 import { eh } from '../core.js';
 import { rep } from '../engine/js-engine.js';
 import { rp } from './basic.js';
+import { displayEdges, graphLayout } from './graph-layout.js';
+
+let graphMarker = 0;
 
 const GRAPH_NAME = /graph|adj|neigh|edge|route|road|flight|conn|friend|prereq|dep/;
 const EDGE_NAME = /edge|road|flight|conn|prereq|pair/;
@@ -135,20 +138,85 @@ function drawBits(element, name, value, previous) {
     [...bits].map((bit, index) => '<span class="' + (before[index] !== bit ? 'chg' : '') +
       '" title="Bit ' + (shown - index - 1) + '">' + bit + '</span>').join('') + '</div>';
 }
-function drawNet(el,nm,h,s,fr){const {N,E,dir}=netOf(h,s,nm),W=Math.min(480,Math.max(300,N.length*54)),Hh=Math.round(W*.62),sig=JSON.stringify([nm,N,E]);el._row=null;
-  const pos=new Map(N.map((n,i)=>{const a=i/N.length*6.2832-1.5708;return[n,[W/2+Math.cos(a)*(W/2-34),Hh/2+Math.sin(a)*(Hh/2-32)]];}));
-  if(el._sig!==sig){el._sig=sig;
-    el.innerHTML=`<div class="hd">${eh(nm)}, graph with ${N.length} nodes</div><svg width="${W}" height="${Hh}" style="color:var(--mu)"><defs><marker id="ar2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>`+
-    E.map(([a,b,w])=>{const [x1,y1]=pos.get(a),[x2,y2]=pos.get(b);if(a===b)return `<path class="eg" d="M${x1-9},${y1-12}C${x1-26},${y1-38} ${x1+26},${y1-38} ${x1+9},${y1-12}"/>`;const dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy)||1,u=dx/L,v=dy/L;
-      return`<line class="eg" x1="${x1+u*17}" y1="${y1+v*17}" x2="${x2-u*(dir?20:17)}" y2="${y2-v*(dir?20:17)}"${dir?' marker-end="url(#ar2)"':''}/>`+(w!==''?`<text class="ew" x="${(x1+x2)/2+5}" y="${(y1+y2)/2-3}">${eh(w)}</text>`:'');}).join('')+
-    N.map(n=>`<g class="gn" transform="translate(${pos.get(n)})"><circle r="17"/><text y="5">${eh(n)}</text><text class="dd" y="32"></text></g>`).join('')+'</svg>';}
-  const vis=new Set(),dd=new Map(),cu=new Set(),nbs=new Set();
-  fr.forEach(f=>Object.entries(f.v).forEach(([k,v])=>{
-    if(v&&v.r){const o=s.H[v.r];
-      if(/visit|seen|done|explored|processed|order|result|^res$|^vis$/.test(k)){if(o.k=='d')o.v.forEach(([a])=>vis.add(a));else{const bl=o.v.length&&o.v.every(x=>typeof x=='boolean');o.v.forEach((x,i)=>{if(bl){if(x)vis.add(i);}else if(!x||typeof x!='object')vis.add(x);});}}
-      else if(/dist|cost|level|depth/.test(k)){if(o.k=='d')o.v.forEach(([a,b])=>{if(!b||typeof b!='object')dd.set(a,b);});else if(o.k=='l')o.v.forEach((b,i)=>{if(!b||typeof b!='object')dd.set(i,b);});}}
-    else if(/^(node|u|cur|curr|current|start|src|source|vertex)$/.test(k))cu.add(v);else if(/^(nb|v|neighbor|neighbour|nxt|child|nei)$/.test(k))nbs.add(v);}));
-  el.querySelectorAll('.gn').forEach((g,i)=>{const n=N[i];g.classList.toggle('vis',vis.has(n));g.classList.toggle('cu',cu.has(n));g.classList.toggle('nb',nbs.has(n)&&!cu.has(n));g.querySelector('.dd').textContent=dd.has(n)?rp(s.H,dd.get(n)):'';});}
+function drawNet(element, name, heap, step, frames, progress) {
+  const network = netOf(heap, step, name);
+  const { N: nodes, E: edges, dir: directed } = network;
+  const width = Math.min(640, Math.max(330, nodes.length * 64));
+  const height = Math.round(width * .62);
+  const signature = JSON.stringify([name, nodes, edges]);
+  element._row = null;
+  if (element._sig !== signature) {
+    element._sig = signature;
+    const layout = graphLayout(network, width, height);
+    const radius = Math.min(20, layout.radius, 350 / nodes.length);
+    const marker = 'graph-arrow-' + ++graphMarker;
+    const arrow = directed ? ` marker-end="url(#${marker})"` : '';
+    const edgeMarkup = displayEdges(network).map(([from, to, weight]) => {
+      const [x1, y1] = layout.positions.get(from), [x2, y2] = layout.positions.get(to);
+      if (from === to) {
+        const dx = radius * .65, dy = radius * 2.8;
+        return `<path class="eg" d="M${x1-dx},${y1-radius*.75}q${-radius} ${-dy} ${dx} ${-dy}t${dx} ${dy}"${arrow}/>`;
+      }
+      const dx = x2 - x1, dy = y2 - y1, length = Math.hypot(dx, dy) || 1;
+      const ux = dx / length, uy = dy / length, end = radius + (directed ? 4 : 0);
+      const line = `<line class="eg" x1="${x1+ux*radius}" y1="${y1+uy*radius}" x2="${x2-ux*end}" y2="${y2-uy*end}"${arrow}/>`;
+      return weight === '' ? line : line + `<text class="ew" x="${(x1+x2)/2+5}" y="${(y1+y2)/2-3}">${eh(weight)}</text>`;
+    }).join('');
+    const nodeMarkup = nodes.map(node => `<g class="gn" transform="translate(${layout.positions.get(node)})">
+      <title>${eh(node)}</title><circle r="${radius}"/>
+      <text dy=".35em" style="font-size:${Math.min(13, radius * .8)}px">${eh(String(node).slice(0, 8))}</text>
+      <text class="dd" y="${radius + 13}"></text></g>`).join('');
+    const countLabel = nodes.length + (nodes.length === 1 ? ' node' : ' nodes');
+    element.innerHTML = `<div class="hd">${eh(name)} · ${countLabel}</div>
+      <svg width="${width}" height="${height}" role="img" aria-label="Graph with ${countLabel}" style="color:var(--mu)">
+      <defs><marker id="${marker}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>${edgeMarkup}${nodeMarkup}</svg>
+      <div class="graph-inspect-progress" hidden></div>`;
+  }
+  const visited = new Set(progress?.visited), distances = new Map();
+  const active = new Set(), neighbors = new Set();
+  if (progress?.current !== undefined) active.add(progress.current);
+  for (const frame of frames) {
+    for (const [variable, value] of Object.entries(frame.v)) {
+      if (value?.r) {
+        const collection = step.H[value.r];
+        if (!collection) continue;
+        if (!progress && /visit|seen|done|explored|processed|order|result|^res$|^vis$/.test(variable)) {
+          if (collection.k === 'd') {
+            for (const [node] of collection.v) visited.add(node);
+          } else if (collection.v.every(entry => typeof entry === 'boolean')) {
+            collection.v.forEach((entry, i) => { if (entry) visited.add(i); });
+          } else {
+            for (const node of collection.v) if (plain(node)) visited.add(node);
+          }
+        } else if (/dist|cost|level|depth/.test(variable)) {
+          if (collection.k === 'd') {
+            for (const [node, distance] of collection.v) if (plain(distance)) distances.set(node, distance);
+          } else if (collection.k === 'l') {
+            collection.v.forEach((distance, i) => { if (plain(distance)) distances.set(i, distance); });
+          }
+        }
+      } else if (!progress) {
+        if (/^(node|u|cur|curr|current|start|src|source|vertex)$/.test(variable)) active.add(value);
+        if (/^(nb|v|neighbor|neighbour|nxt|child|nei)$/.test(variable)) neighbors.add(value);
+      }
+    }
+  }
+  element.querySelectorAll('.gn').forEach((group, i) => {
+    const node = nodes[i];
+    group.classList.toggle('vis', visited.has(node));
+    group.classList.toggle('cu', active.has(node));
+    group.classList.toggle('nb', neighbors.has(node) && !active.has(node));
+    group.querySelector('.dd').textContent = distances.has(node) ? rp(step.H, distances.get(node)) : '';
+  });
+  const status = element.querySelector('.graph-inspect-progress');
+  status.hidden = !progress;
+  if (progress) {
+    const visitedCount = nodes.filter(node => visited.has(node)).length;
+    const groups = progress.components.map(group => '[' + group.join(', ') + ']').join(' · ');
+    status.textContent = visitedCount + ' of ' + nodes.length + ' visited' + (groups ? ' · Components ' + groups : '');
+  }
+}
 function drawGrid(el,nm,h,s,pv,pt){el._row=null;el._sig=null;const H=s.H,rows=h.v.map(x=>H[x.r]),m=rows[0].v.length,P=pv&&pv.H,
   cr=pt.r!==undefined?pt.r:pt.i!==undefined?pt.i:pt.row,cc=pt.c!==undefined?pt.c:pt.j!==undefined?pt.j:pt.col;
   el.innerHTML=`<div class="hd">${eh(nm)}, ${rows.length} by ${m}</div><div class="gr" style="grid-template-columns:repeat(${m},minmax(26px,44px))">`+

@@ -84,12 +84,14 @@ export function createStageControls(stage, announce, onInteract, onHidden) {
     const fit = () => {
       fitting.add(id);
       if (!viewport.clientWidth || !viewport.clientHeight) return;
-      const width = Number(svg.getAttribute('width')) || 300;
-      const height = Number(svg.getAttribute('height')) || 150;
-      const max = stage.classList.contains('single-card') ? 1.4 : 1;
+      const bounds = svg.getBBox();
+      const width = bounds.width || Number(svg.getAttribute('width')) || 300;
+      const height = bounds.height || Number(svg.getAttribute('height')) || 150;
+      const max = stage.classList.contains('single-card') ? 1.4 : 1.2;
       const scale = Math.max(.015, Math.min(max, (viewport.clientWidth - 24) / width, (viewport.clientHeight - 20) / height));
       surface.call(behavior.transform, zoomIdentity.translate(
-        (viewport.clientWidth - width * scale) / 2, (viewport.clientHeight - height * scale) / 2).scale(scale));
+        viewport.clientWidth / 2 - (bounds.x + width / 2) * scale,
+        viewport.clientHeight / 2 - (bounds.y + height / 2) * scale).scale(scale));
     };
     if (positions.has(id) && !fitting.has(id)) surface.call(behavior.transform, positions.get(id));
     else fit();
@@ -97,6 +99,7 @@ export function createStageControls(stage, announce, onInteract, onHidden) {
     const observer = new ResizeObserver(() => { if (fitting.has(id)) fit(); });
     observers.set(id, observer);
     observer.observe(viewport);
+    observer.observe(svg);
     viewport.addEventListener('keydown', event => {
       const moves = { ArrowLeft: [30, 0], ArrowRight: [-30, 0], ArrowUp: [0, 30], ArrowDown: [0, -30] };
       if (moves[event.key]) {

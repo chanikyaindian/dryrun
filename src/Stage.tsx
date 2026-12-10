@@ -97,10 +97,16 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
     if (withSummary && summary.parentElement !== target) target.prepend(summary);
     else if (!withSummary) summary.remove();
     const step = { ...current, H: { ...current.H } };
+    const { scene, graphVisits, graphComponents, currentNodes } = replay.watch;
+    const graphProgress = scene.kind === 'graph' && !scene.queue && graphVisits.length ? {
+      current: current.done ? undefined : currentNodes.get(index),
+      visited: graphVisits.filter(visit => visit.index <= index).map(visit => visit.node),
+      components: graphComponents.filter(group => group.index <= index).map(group => group.nodes),
+    } : undefined;
     const count = drawStage(target, step, step.F.at(-1), replay.steps[index - 1], lastViewed.current, {
       views: hideDuplicateTree || selection !== null ? { ...views, nodes: false, bits: false } : views,
       focus, speed, roles: replay.roles, topics: replay.topics, nativeArrays, pinned: visiblePins, selectedOnly: selection !== null,
-      relevance: replay.watch.relevance, indexNames: replay.watch.indexNames, scene: replay.watch.scene, withSummary, showSupporting,
+      relevance: replay.watch.relevance, indexNames: replay.watch.indexNames, scene, graphProgress, withSummary, showSupporting,
       omitNames: showDecision && model ? [model.names.path, ...model.names.input, ...model.names.results] : topicVisible ? topic?.variables : undefined,
       omitReference: shownGrid,
     });
@@ -124,16 +130,18 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
 
   return <>
     <div className="stage-content">
-      {(supportCount > 0 || showSupporting) && <button type="button" className="button neutral compact supporting-visuals"
-        aria-expanded={showSupporting} aria-controls="stage"
-        onClick={() => setSupportingRun(showSupporting ? undefined : replay?.id)}>
-        {showSupporting ? 'Hide supporting visuals' : 'Show supporting visuals (' + supportCount + ')'}
-      </button>}
-      {hidden.length > 0 && <details className="hidden-visualizations">
-        <summary>Hidden visualizations ({hidden.length})</summary>
-        <div>{hidden.map(([id, label]) => <button key={id} type="button" className="button neutral compact"
-          onClick={() => controls.current?.restore(id)}>Show {label}</button>)}</div>
-      </details>}
+      {(supportCount > 0 || showSupporting || hidden.length > 0) && <div className="stage-tools">
+        {(supportCount > 0 || showSupporting) && <button type="button" className="button neutral compact supporting-visuals"
+          aria-expanded={showSupporting} aria-controls="stage"
+          onClick={() => setSupportingRun(showSupporting ? undefined : replay?.id)}>
+          {showSupporting ? 'Hide supporting visuals' : 'Show supporting visuals (' + supportCount + ')'}
+        </button>}
+        {hidden.length > 0 && <details className="hidden-visualizations">
+          <summary>Hidden visualizations ({hidden.length})</summary>
+          <div>{hidden.map(([id, label]) => <button key={id} type="button" className="button neutral compact"
+            onClick={() => controls.current?.restore(id)}>Show {label}</button>)}</div>
+        </details>}
+      </div>}
       {step && scalars.length > 0 && <dl className="selected-values">{scalars.map(([name, value]) => <div key={name}><dt>{name}</dt><dd><code>{rp(step.H, value)}</code></dd></div>)}</dl>}
       <div id="stage" className="visual-stage void" ref={host} tabIndex={-1} aria-label="Visualizations" hidden={scalars.length > 0 && !visiblePins.size}
         data-selection={selection !== null ? selection.length ? 'waiting' : 'empty' : undefined}

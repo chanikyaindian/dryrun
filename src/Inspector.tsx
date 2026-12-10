@@ -42,7 +42,8 @@ export function Inspector({ step, previous, tab: selected, setTab, onClose, focu
   const tab = !showStack && selected === 'stack' ? 'variables' : selected;
   const [scope, setScope] = useState<number | null>(null);
   const [copyStatus, setCopyStatus] = useState('');
-  const variables = tab === 'variables' ? frameVariables(step, previous, scope).filter(({ name }) => !hiddenVariables.has(name)) : [];
+  const currentScope = scope !== null && scope < (step?.F.length ?? 0) ? scope : null;
+  const variables = tab === 'variables' ? frameVariables(step, previous, currentScope).filter(({ name }) => !hiddenVariables.has(name)) : [];
 
   return <section className="pane inspector" id="inspector-region" aria-label="Inspector">
     <div className="pane-header inspector-header">
@@ -50,9 +51,12 @@ export function Inspector({ step, previous, tab: selected, setTab, onClose, focu
         {visibleTabs.map(([key, label, Icon], index) => <button key={key} type="button" id={'inspect-tab-' + key} role="tab" aria-selected={tab === key}
           aria-controls={'inspect-' + key} tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}
           onKeyDown={event => {
-            const next = event.key === 'ArrowRight' ? (index + 1) % visibleTabs.length : event.key === 'ArrowLeft' ? (index + visibleTabs.length - 1) % visibleTabs.length : -1;
+            const next = event.key === 'ArrowRight' ? (index + 1) % visibleTabs.length
+              : event.key === 'ArrowLeft' ? (index + visibleTabs.length - 1) % visibleTabs.length
+              : event.key === 'Home' ? 0 : event.key === 'End' ? visibleTabs.length - 1 : -1;
             if (next === -1) return;
             event.preventDefault();
+            event.stopPropagation();
             setTab(visibleTabs[next][0]);
             document.getElementById('inspect-tab-' + visibleTabs[next][0])?.focus();
           }}><Icon />{label}{key === 'stack' && (step?.F.length ?? 0) > 1 && <span className="badge">{step!.F.length}</span>}</button>)}
@@ -61,9 +65,9 @@ export function Inspector({ step, previous, tab: selected, setTab, onClose, focu
     </div>
     <div className="inspector-body" role="tabpanel" tabIndex={0} id={'inspect-' + tab} aria-labelledby={'inspect-tab-' + tab}>
       {tab === 'variables' && <>
-        {step && step.F.length > 1 && <label className="scope-control">Scope<select value={scope ?? 'current'} onChange={event => setScope(event.target.value === 'current' ? null : Number(event.target.value))}>
+        {step && step.F.length > 1 && <label className="scope-control">Scope<select value={currentScope ?? 'current'} onChange={event => setScope(event.target.value === 'current' ? null : Number(event.target.value))}>
           <option value="current">Current frame</option>
-          {step.F.map((item, index) => <option value={index} key={index}>{item.n === '<module>' ? 'Main program' : item.n}</option>)}
+          {step.F.map((item, index) => <option value={index} key={index}>{item.n === '<module>' ? 'Main program' : item.n + ' · frame ' + (index + 1)}</option>)}
         </select></label>}
         {hiddenVariables.size > 0 && <button type="button" className="variable-restore" onClick={onRestoreVariables}>Restore hidden</button>}
         {!variables.length && <p className="pane-empty">{hiddenVariables.size ? 'No visible variables in this frame.' : 'Variables appear as the code runs.'}</p>}
@@ -92,7 +96,7 @@ export function Inspector({ step, previous, tab: selected, setTab, onClose, focu
         {step?.out ? <div className="output-block"><pre>{step.out}</pre><button className="icon-button" type="button" aria-label="Copy output" title="Copy output"
           onClick={async () => { try { await navigator.clipboard.writeText(step.out); setCopyStatus('Output copied.'); } catch { setCopyStatus('Could not copy output.'); } }}><Copy /></button></div> :
           <p className="pane-empty">Printed output appears here.</p>}
-        <span role="status" className="sr-only">{copyStatus}</span>
+        <span role="status" className="output-feedback">{step?.out ? copyStatus : ''}</span>
       </>}
     </div>
   </section>;

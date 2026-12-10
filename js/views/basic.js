@@ -78,13 +78,15 @@ function drawCard(el,name,s,h,pv,id){el._row=null;el._sig=null;
   const title = document.createElement('div');
   title.className = 'hd';
   title.textContent = name + ', ' + (h.c || { d: 'dict', s: 'set', t: 'tuple', l: 'list' }[h.k]) + '[' + h.v.length + ']';
-  const entries = L.map((value, i) => {
+  const entries = document.createElement('div');
+  entries.className = 'visual-values';
+  L.forEach((value, i) => {
     const entry = document.createElement('div');
     entry.className = PL && PL[i] !== value ? 'l2 chg' : 'l2';
     entry.textContent = value;
-    return entry;
+    entries.append(entry);
   });
-  el.replaceChildren(title, ...entries);
+  el.replaceChildren(title, entries);
 }
 function diffs(pr,s){const o=[],a=pr.F[pr.F.length-1].v,b=s.F[s.F.length-1].v;
   for(const k in b){const x=a[k],y=b[k];

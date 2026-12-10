@@ -1,10 +1,54 @@
+import { pythonAssets } from './python-runtime';
 import { expect, test, type Page } from '@playwright/test';
 import { openWatchOptions } from './watch-helpers';
 
 const runActions = (page: Page) => page.getByRole('complementary', { name: 'Run your Python' });
 
+test('the homepage prepares one sandbox for the first custom run', async ({ page }) => {
+  await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'See your code run.' })).toBeVisible();
+  const runner = page.locator('iframe[title="Isolated Python runtime"]');
+  await expect(runner).toHaveCount(1);
+  const prepared = await runner.elementHandle();
+  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Custom code' }).click();
+  await expect(runner).toHaveCount(1);
+  expect(await prepared!.evaluate(frame => frame.isConnected)).toBe(true);
+  await page.getByRole('textbox', { name: 'Python code' }).fill('print("First run ready")');
+  await runActions(page).getByRole('button', { name: 'Run code', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Output', exact: true })).toContainText('First run ready', { timeout: 90000 });
+});
+
+test('stopping Python startup frees the console to retry in a fresh sandbox', async ({ page }) => {
+  await page.route('**/python-runner.html', route => route.fulfill({
+    contentType: 'text/html', body: '<title>Sandbox that does not respond</title>',
+  }), { times: 1 });
+  await page.goto('/#write');
+  await page.getByRole('textbox', { name: 'Python code' }).fill('print("Retry worked")');
+  await runActions(page).getByRole('button', { name: 'Run code', exact: true }).click();
+  await runActions(page).getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Output', exact: true })).toContainText('Run stopped.');
+  await expect(page.locator('iframe[title="Isolated Python runtime"]')).toHaveCount(0);
+  await runActions(page).getByRole('button', { name: 'Run code', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Output', exact: true })).toContainText('Retry worked', { timeout: 20000 });
+});
+
+test('Data Saver defers Python downloads until Custom code opens', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
+  let requests = 0;
+  await page.route(pythonAssets, route => { requests++; return route.abort(); });
+  await page.clock.install();
+  await page.goto('/');
+  const custom = page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Custom code' });
+  await custom.hover();
+  await page.clock.runFor(3000);
+  expect(requests).toBe(0);
+  await custom.click();
+  await expect.poll(() => requests).toBeGreaterThan(0);
+});
+
 test('the example catalog filters by topic and browser Back restores the search', async ({ page }) => {
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'See your code run.' })).toBeVisible();
   await page.getByRole('button', { name: 'Graphs and trees', exact: true }).click();
@@ -36,7 +80,7 @@ test('the example catalog filters by topic and browser Back restores the search'
 });
 
 test('prediction reveals the next actual event and Visualize keeps the same step', async ({ page }) => {
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/#watch');
   await page.getByRole('button', { name: 'Next event' }).click();
   await openWatchOptions(page);
@@ -55,7 +99,7 @@ test('prediction reveals the next actual event and Visualize keeps the same step
 });
 
 test('Custom code shows output and orders its run actions and protects the draft when editing a sample', async ({ page }) => {
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/#write');
   const editor = page.getByLabel('Python code', { exact: true });
   const actions = page.getByRole('complementary', { name: 'Run your Python' });
@@ -93,7 +137,7 @@ test('Custom code shows output and orders its run actions and protects the draft
 
 test('compact Watch opens the matching window in Visualize and keeps the return path', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 760 });
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/');
   await page.getByRole('button', { name: 'Sliding window', exact: true }).click();
   await runActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
@@ -107,7 +151,7 @@ test('compact Watch opens the matching window in Visualize and keeps the return 
   await expect(page.getByRole('link', { name: 'Back to examples' })).toBeVisible();
   await openWatchOptions(page);
   await page.getByRole('button', { name: 'Visualize this step' }).click();
-  await expect(page.getByRole('navigation', { name: 'Workspace sections' }).getByRole('button', { name: 'Visualize', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Workspace sections' }).getByRole('button', { name: 'Canvas', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#stage [data-in-window] code')).toHaveText('2');
   await expect(page.locator('#stage .row[data-bars]')).toBeVisible();
   await expect(page.locator('#stage .summary-card')).toHaveCount(0);
@@ -115,7 +159,7 @@ test('compact Watch opens the matching window in Visualize and keeps the return 
 });
 
 test('the visual picker suggests Python bindings and skips imports, callables and references', async ({ page }) => {
-  await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.route(pythonAssets, route => route.abort());
   await page.goto('/#write');
   await page.getByRole('textbox', { name: 'Python code' }).fill(`from collections import defaultdict
 n, m = map(int, input().split())
@@ -135,7 +179,7 @@ def dfs(node, start=initial):
 });
 
 test('the Custom code console shares the workspace and keeps its split size', async ({ page }) => {
-  await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.route(pythonAssets, route => route.abort());
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/#write');
   const splitter = page.getByRole('separator', { name: 'Resize editor and console' });

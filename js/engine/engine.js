@@ -5,7 +5,7 @@ import { parseTrace } from './trace-boundary.js';
 /* Samples start immediately. Custom snippets always run on the Python runtime. */
 export const Engine = {
   ready: false, worker: null, starting: null, active: null, request: 0, queue: Promise.resolve(),
-  status: 'Starting Python…', listeners: new Set(),
+  status: 'Starting Python…', listeners: new Set(), cancelStartup: null,
   badge(text) {
     this.status = text;
     for (const listener of this.listeners) listener();
@@ -17,7 +17,7 @@ export const Engine = {
   reset(worker, unavailable = true) {
     worker.terminate();
     if (this.worker !== worker) return;
-    this.worker = this.starting = null;
+    this.worker = this.starting = this.cancelStartup = null;
     this.ready = false;
     if (unavailable) this.badge('Python unavailable');
   },
@@ -26,7 +26,7 @@ export const Engine = {
     const startup = new Promise((resolve, reject) => {
       const worker = createPythonRunner();
       this.worker = worker;
-      this.badge('Starting Python…');
+      this.badge(worker.downloading ? 'Downloading Python…' : 'Starting Python…');
       const fail = (message) => {
         if (this.worker !== worker) return;
         clearTimeout(timer);
@@ -34,14 +34,17 @@ export const Engine = {
         else this.reset(worker);
         reject(Error(message));
       };
-      const timer = setTimeout(() => fail('Python took too long to start. Select Run to retry.'), 75000);
+      const timer = setTimeout(() => fail('Python took too long to start. Select Run to retry.'), 35000);
+      this.cancelStartup = () => fail('Run stopped.');
+      worker.oninitializing = () => this.badge('Starting Python…');
       worker.onerror = () => fail('Could not load the Python runtime. Select Run to retry.');
       worker.onmessage = ({ data }) => {
         if (this.worker !== worker || !data || typeof data !== 'object') return;
         if (data.type === 'ready' && !this.ready && typeof data.version === 'string' && /^\d+\.\d+\.\d+$/.test(data.version)) {
           clearTimeout(timer);
+          this.cancelStartup = null;
           this.ready = true;
-          this.badge('CPython ' + data.version);
+          this.badge('Ready');
           resolve(worker);
         } else if (data.type === 'unavailable') {
           fail('Could not load the Python runtime. Select Run to retry.');
@@ -122,5 +125,6 @@ export const Engine = {
   stop() {
     this.request++;
     if (this.active) this.active.finish(Error('Run stopped.'));
+    else this.cancelStartup?.();
   }
 };

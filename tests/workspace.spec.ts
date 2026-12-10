@@ -1,3 +1,4 @@
+import { pythonAssets, pythonLoader } from './python-runtime';
 import { expect, test, type Page } from '@playwright/test';
 import { openWatchOptions, seekWatchCheckpoint } from './watch-helpers';
 import { SAMPLES } from '../js/samples.js';
@@ -19,7 +20,7 @@ async function example(page: Page, name: string) {
   }
 }
 async function offline(page: Page) {
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
 }
 async function last(page: Page) {
   await expect.poll(async () => Number(await slider(page).getAttribute('max'))).toBeGreaterThan(1);
@@ -196,11 +197,21 @@ test('the main navbar toggle works across Examples, Watch, Visualize and Write',
 });
 
 test('Write can run an edited draft directly in fullscreen Visualize', async ({ page }) => {
+  let startPython!: () => void;
+  const release = new Promise<void>(resolve => { startPython = resolve; });
+  await page.route(pythonLoader, async route => {
+    await release;
+    await route.continue();
+  });
   await page.goto('/#write');
   await editor(page).fill('values = [2, 4]\nprint(sum(values))');
   await writeActions(page).getByRole('button', { name: 'Visualize in full screen', exact: true }).click();
+  const fullscreen = page.getByRole('dialog', { name: 'Visualize in full screen' });
+  await expect(fullscreen.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await expect(fullscreen.getByRole('region', { name: 'Output', exact: true })).toContainText('Downloading Python');
+  startPython();
   await expect(page).toHaveURL(/#inspect$/, { timeout: 90000 });
-  await expect(page.getByRole('dialog', { name: 'Visualize in full screen' })).toBeVisible();
+  await expect(fullscreen.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
   await page.getByRole('slider', { name: 'Playback step' }).press('End');
   await expect(page.locator('#stage .obj:visible').first()).toBeInViewport();
   await page.getByRole('button', { name: 'Exit full screen' }).click();
@@ -226,7 +237,7 @@ test('compact Visualize opens on the visuals and keeps drawing in fullscreen', a
   await expect(cards.first()).toBeInViewport();
   await fullscreen.getByRole('button', { name: 'Exit full screen' }).click();
   const sections = page.getByRole('navigation', { name: 'Workspace sections' });
-  await expect(sections.getByRole('button', { name: 'Visualize', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(sections.getByRole('button', { name: 'Canvas', exact: true })).toHaveAttribute('aria-current', 'page');
   await sections.getByRole('button', { name: 'Code', exact: true }).click();
   await expect(editor(page)).toBeInViewport();
   await expect(cards).toHaveCount(0);
@@ -234,7 +245,7 @@ test('compact Visualize opens on the visuals and keeps drawing in fullscreen', a
   await page.getByRole('button', { name: 'Examples', exact: true }).click();
   await page.getByRole('button', { name: 'BFS with queue', exact: true }).click();
   await writeActions(page).getByRole('button', { name: 'Visualize', exact: true }).click();
-  await expect(sections.getByRole('button', { name: 'Visualize', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(sections.getByRole('button', { name: 'Canvas', exact: true })).toHaveAttribute('aria-current', 'page');
   await slider(page).press('End');
   await expect(cards.first()).toBeInViewport();
 });

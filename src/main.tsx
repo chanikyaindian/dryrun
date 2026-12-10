@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { Group, Panel, Separator, type GroupImperativeHandle, type Layout, type PanelImperativeHandle } from 'react-resizable-panels';
 import { Activity, BookOpen, ChevronDown, CircleAlert, CodeXml, FlaskConical, Focus, LayoutPanelTop, ListTree, Maximize, Minimize, Moon, PanelBottomOpen, PanelTopClose, PanelTopOpen, Settings2, Sun, Variable, X } from 'lucide-react';
 import { Engine } from '../js/engine/engine.js';
-import { preloadPython } from '../js/engine/python-runner.js';
 import { SAMPLES } from '../js/samples.js';
 import { diffs } from '../js/views/basic.js';
 import { narrateStep } from './stepNarration';
@@ -40,16 +39,27 @@ const myCode = 'my-code';
 const firstSample = exampleNames[0];
 const media = window.matchMedia('(max-width: 760px)');
 const subscribeRuntime = (listener: () => void) => Engine.subscribe(listener);
-const runtimeReady = () => Engine.ready;
+const runtimeStatus = () => Engine.status;
+const homepageWarmupDelay = 750;
+
+function canWarmPythonInBackground() {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } };
+  return navigator.onLine && document.visibilityState === 'visible' && !connection?.saveData &&
+    connection?.effectiveType !== 'slow-2g' && connection?.effectiveType !== '2g';
+}
+
+function warmPythonOnIntent() {
+  if (canWarmPythonInBackground()) void Engine.init();
+}
 const horizontalDefault: Layout = { editor: 36, results: 64 };
 const writeDefault: Layout = { editor: 55, results: 45 };
-const verticalDefault: Layout = { visualization: 74, inspector: 26 };
+const verticalDefault: Layout = { visualization: 78, inspector: 22 };
 const stageKeys = rendererOptions.map(([key]) => key);
 const noPins: ReadonlyMap<string, string> = new Map();
 const layoutKey = 'dryrun.panels.v1.';
 type WorkspaceTab = 'code' | 'visualize' | 'inspect';
 type Mode = 'library' | 'interview' | 'write' | 'watch' | 'inspect';
-const workspaceTabs = [['code', 'Code', CodeXml], ['visualize', 'Visualize', Activity], ['inspect', 'State', ListTree]] as const;
+const workspaceTabs = [['code', 'Code', CodeXml], ['visualize', 'Canvas', Activity], ['inspect', 'State', ListTree]] as const;
 const presetDescriptions = {
   Learn: 'Pattern, step explanation, and variables.',
   Debug: 'Exact source, step explanation, and call stack.',
@@ -165,7 +175,7 @@ function App() {
   visibleDocument.current = { key: docKey, code: source };
   const mobile = useSyncExternalStore(callback => { media.addEventListener('change', callback); return () => media.removeEventListener('change', callback); }, () => media.matches);
   const { replay, index, pending, playing } = playback;
-  const pythonReady = useSyncExternalStore(subscribeRuntime, runtimeReady);
+  const pythonStatus = useSyncExternalStore(subscribeRuntime, runtimeStatus);
   const step = replay?.steps[index], previous = replay?.steps[index - 1];
   const decision = replay?.watch.backtracking?.decisions.get(index);
   const allWatchSteps = prefs.watchSteps ?? Boolean(replay?.source.lesson);
@@ -223,19 +233,62 @@ function App() {
   }, [mode, mobile, workspaceTab, inspectFullscreen]);
   useEffect(() => { if (writing && !Engine.ready) void Engine.init(); }, [writing]);
   useEffect(() => { if (writing && consoleResult && !Engine.ready) void Engine.init(); }, [writing, consoleResult]);
+  useEffect(() => {
+    if (mode !== 'library') return;
+    let delay: number | undefined;
+    let idle: number | undefined;
+    const cancel = () => {
+      if (delay !== undefined) window.clearTimeout(delay);
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+      delay = idle = undefined;
+    };
+    const warm = () => {
+      idle = undefined;
+      if (modeRef.current === 'library' && canWarmPythonInBackground()) void Engine.init();
+    };
+    const schedule = () => {
+      cancel();
+      if (Engine.starting || !canWarmPythonInBackground()) return;
+      delay = window.setTimeout(() => {
+        delay = undefined;
+        if (window.requestIdleCallback) idle = window.requestIdleCallback(warm, { timeout: 1000 });
+        else warm();
+      }, homepageWarmupDelay);
+    };
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    return () => {
+      cancel();
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [mode]);
 
-  const enterInspectFullscreen = useCallback((native = true) => {
+  const enterInspectFullscreen = useCallback(() => {
     const element = workspace.current;
     if (!element) return;
     inspectFullRequest.current = true;
     setInspectFullscreen(true);
-    requestAnimationFrame(() => inspectExpand.current?.focus({ preventScroll: true }));
-    if (!native) return;
+    requestAnimationFrame(() => {
+      const target = modeRef.current === 'write' ? element.querySelector<HTMLElement>('.write-fullscreen-exit') : inspectExpand.current;
+      (target ?? element).focus({ preventScroll: true });
+    });
     void element.requestFullscreen?.().then(() => {
       if (document.fullscreenElement !== element) return;
       if (inspectFullRequest.current) inspectNative.current = true;
       else void document.exitFullscreen().catch(() => {});
     }).catch(() => {});
+  }, []);
+
+  const exitInspectFullscreen = useCallback(() => {
+    inspectFullRequest.current = false;
+    inspectNative.current = false;
+    setInspectFullscreen(false);
+    if (workspace.current && document.fullscreenElement === workspace.current) void document.exitFullscreen().catch(() => {});
+    requestAnimationFrame(() => {
+      const target = modeRef.current === 'write' ? workspace.current?.querySelector<HTMLElement>('.write-run')
+        : inspectExpand.current ?? document.querySelector<HTMLElement>('.workspace-tabs [aria-current="page"]');
+      target?.focus({ preventScroll: true });
+    });
   }, []);
 
   const run = useCallback(async (document: DocumentSource, destination: RunDestination | null = 'watch', intro = false, interactive = false, outputOnly = false) => {
@@ -289,16 +342,21 @@ function App() {
       if (destination && same && origin === modeRef.current) {
         if (!showWatch) setWorkspaceTab('visualize');
         navigate(showWatch ? 'watch' : 'inspect', document);
-        if (destination === 'inspect-fullscreen') enterInspectFullscreen(false);
+        if (destination === 'inspect-fullscreen' && inspectFullRequest.current) {
+          requestAnimationFrame(() => inspectExpand.current?.focus({ preventScroll: true }));
+        }
       }
     } catch (error) {
       if (id !== request.current) return;
       if (origin !== 'write') lastRequest.current = undefined;
       dispatch({ type: 'error', error: error instanceof Error ? error.message : String(error) });
     } finally {
-      if (id === request.current) setTerminalPrompt(null);
+      if (id === request.current) {
+        setTerminalPrompt(null);
+        if (destination === 'inspect-fullscreen' && inspectFullRequest.current && modeRef.current !== 'inspect') exitInspectFullscreen();
+      }
     }
-  }, [enterInspectFullscreen, navigate]);
+  }, [exitInspectFullscreen, navigate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -360,19 +418,9 @@ function App() {
     else inspector.current?.collapse();
   }, [mobile, prefs.inspector, inspecting, inspectFullscreen]);
 
-  const exitInspectFullscreen = useCallback(() => {
-    inspectFullRequest.current = false;
-    inspectNative.current = false;
-    setInspectFullscreen(false);
-    if (workspace.current && document.fullscreenElement === workspace.current) void document.exitFullscreen().catch(() => {});
-    requestAnimationFrame(() => {
-      const target = inspectExpand.current ?? document.querySelector<HTMLElement>('.workspace-tabs [aria-current="page"]');
-      target?.focus({ preventScroll: true });
-    });
-  }, []);
   useEffect(() => {
     if (!inspectFullscreen) return;
-    if (!inspecting) { exitInspectFullscreen(); return; }
+    if (!inspecting && !writing) { exitInspectFullscreen(); return; }
     const handleChange = () => {
       if (document.fullscreenElement === workspace.current) inspectNative.current = true;
       else if (inspectNative.current) exitInspectFullscreen();
@@ -401,7 +449,7 @@ function App() {
       document.removeEventListener('fullscreenchange', handleChange);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [exitInspectFullscreen, inspectFullscreen, inspecting, pending]);
+  }, [exitInspectFullscreen, inspectFullscreen, inspecting, writing, pending]);
   useEffect(() => {
     if (replacement !== null) replaceDialog.current?.showModal();
     else replaceDialog.current?.close();
@@ -485,6 +533,7 @@ function App() {
       }
       return;
     }
+    if (destination === 'inspect-fullscreen') enterInspectFullscreen();
     void run(documentSource, destination, false, writing);
   }
   function runUpdatedDraft() {
@@ -517,7 +566,8 @@ function App() {
     return () => window.removeEventListener('keydown', keyboard);
   });
 
-  const runMessage = pending ? (terminalPrompt ? 'Waiting for input…' : pythonReady || source === original?.code ? 'Running Python…' : 'Starting Python…')
+  const runMessage = pending ? (terminalPrompt ? 'Waiting for input…' : pythonStatus === 'Ready' || source === original?.code ? 'Running Python…'
+    : pythonStatus === 'Downloading Python…' ? pythonStatus : 'Starting Python…')
     : playback.error || (sameSource ? '' : replay ? (replay.source.key === docKey ? 'Code changed · Run to update' : 'Showing previous replay · Run to update') : '');
 
   function setNavbarHidden(hidden: boolean) {
@@ -531,15 +581,16 @@ function App() {
   return <div className={'app-shell is-' + (watching ? 'watching' : writing ? 'writing' : mode) + (showNavbarControl ? ' navbar-hidden' : '')}
     style={{ '--dur': Math.min(.65, prefs.speed * .6 / 1000) + 's' } as CSSProperties}>
     <header className="topbar" id="app-navbar" hidden={inspectFullscreen || navbarHidden} inert={immersed}>
-      <div className="identity"><span className="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">
+      <button className="skip-link" type="button" onClick={() => document.querySelector<HTMLElement>('.app-shell main:not([hidden])')?.focus()}>Skip to content</button>
+      <a href="#" className="identity" aria-label="Dryrun home" onClick={event => { event.preventDefault(); openExamples(); }}><span className="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">
         <path d="M3 19h18M5 16v-4m5 4V7m5 9v-7m5 7V4" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
-      </svg></span><h1>dryrun<span>.</span></h1></div>
+      </svg></span><span className="brand-name">dryrun<span>.</span></span></a>
       <nav className="product-nav" aria-label="Dryrun pages">
-        <button type="button" aria-current={mode === 'library' || mode === 'interview' ? 'page' : undefined} onClick={() => navigate('library')}><BookOpen /><span>Examples</span></button>
-        <button type="button" aria-current={writing ? 'page' : undefined} onClick={openMyCode} onPointerEnter={preloadPython} onFocus={preloadPython}><CodeXml /><span>Custom code</span></button>
+        <button type="button" aria-current={mode === 'library' ? 'page' : undefined} onClick={openExamples}><BookOpen /><span>Examples</span></button>
+        <button type="button" aria-current={writing ? 'page' : undefined} onClick={openMyCode} onPointerEnter={warmPythonOnIntent} onFocus={warmPythonOnIntent}><CodeXml /><span>Custom code</span></button>
         {replay && (writing || inspecting || watching) && <>
           <button type="button" aria-current={inspecting ? 'page' : undefined} onClick={() => { if (!inspecting) inspectMoment(); }}><ListTree /><span>Visualize</span></button>
-          <button type="button" onClick={() => { if (!inspecting) inspectMoment(); enterInspectFullscreen(); }}><Maximize /><span>Visualize in full screen</span></button>
+          <button type="button" aria-label="Visualize in full screen" onClick={() => { if (!inspecting) inspectMoment(); enterInspectFullscreen(); }}><Maximize /><span>Full screen</span></button>
           {!replay.steps[0]?.syntax && <button type="button" aria-current={watching ? 'page' : undefined} onClick={() => navigate('watch', replay.source)}><Activity /><span>Watch</span></button>}
         </>}
       </nav>
@@ -584,17 +635,19 @@ function App() {
     </nav>
 
     <main ref={workspace} className={'workspace' + (writing ? ' write-workspace' : '') + (inspectFullscreen ? ' inspect-fullscreen' : '')}
-      hidden={!inspecting && !writing} data-tab={activeWorkspaceTab}
+      hidden={!inspecting && !writing} data-tab={activeWorkspaceTab} tabIndex={-1}
       role={inspectFullscreen ? 'dialog' : undefined} aria-modal={inspectFullscreen || undefined}
       aria-label={inspectFullscreen ? 'Visualize in full screen' : undefined}
-      aria-description={inspectFullscreen ? 'Use the playback controls below the workspace. Press Escape to leave.' : undefined}>
+      aria-description={inspectFullscreen ? writing ? 'Use the console if your program requests input. Press Escape to leave.' : 'Use the playback controls below the workspace. Press Escape to leave.' : undefined}>
       <div className="workspace-content" role={writing ? 'complementary' : undefined} aria-label={writing ? 'Run your Python' : undefined}>
       {writing && <WriteToolbar source={source} pending={pending} onRun={runCurrent}
+        onExitFullscreen={inspectFullscreen ? exitInspectFullscreen : undefined}
         selection={selection} onSelection={chooseVisuals} onStop={() => {
           ++request.current;
           Engine.stop();
           setTerminalPrompt(null);
           dispatch({ type: 'error', error: 'Run stopped.' });
+          if (inspectFullRequest.current) exitInspectFullscreen();
         }} />}
       <Group key={writing ? 'write' : 'inspect'} className="workspace-group" id={writing ? 'write-split' : 'workspace-split'}
         groupRef={writing ? undefined : split} disabled={mobile} defaultLayout={writing ? writeLayout : horizontal}
@@ -683,7 +736,7 @@ function App() {
                   <div><span className="step-kicker">{step.error ? 'Error' : step.exc ? 'Exception' : step.handled ? 'Handled' : 'Step ' + index}</span>
                     <strong>{narrateStep(replay, index, lines, changes)}</strong>
                     {decision && <span className="step-landmark">{decision.landmark ?? 'Decision'} · {decisionLocation(decision)}</span>}</div>
-                  {step.l > 0 && !step.error && !step.exc && !step.done && <span className="next-line">Runs next · line {step.l}</span>}
+                  {step.l > 0 && !step.error && !step.exc && !step.done && <span className="next-line">Next line {step.l}</span>}
                   {!inspectFullscreen && changes.length > 0 && <div className="change-list">{changes.map((change, position) => <code key={position}>{change}</code>)}</div>}
                 </div>}
                 {showFullscreenVariables && <VariableSnapshot key={replay?.id} id="inspect-fullscreen-variables" label="Full screen variables" fullscreen
@@ -701,11 +754,14 @@ function App() {
                     pinned={inspectFullscreen ? pinnedVariables : noPins}
                     visible={inspecting && inspectView === 'visuals' && stageVisible && (!mobile || activeWorkspaceTab === 'visualize')} onInteract={pause} desktop={!mobile} />
                 </div>
-                {stageVisible && inspectView === 'visuals' && <div className="legend"><span><i /> Just changed</span><span><i /> Active index</span><span><i /> Value read</span></div>}
+                {stageVisible && inspectView === 'visuals' && (replay?.watch.scene.kind === 'graph' ?
+                  <div className="legend graph-key"><span><i data-key="active" />Current node</span><span><i data-key="visited" />Visited</span></div> :
+                  (replay?.watch.scene.kind === 'array' || replay?.watch.scene.kind === 'search') &&
+                  <div className="legend"><span><i /> Just changed</span><span><i /> Active index</span><span><i /> Value read</span></div>)}
               </section>
             </Panel>
             <Separator className="splitter horizontal-splitter" id="resize-inspector" aria-label="Resize visualization and inspector" />
-            <Panel id="inspector" className="inspector-panel" minSize="125px" collapsible collapsedSize={0} panelRef={inspector}>
+            <Panel id="inspector" className="inspector-panel" minSize="112px" collapsible collapsedSize={0} panelRef={inspector}>
               <Inspector key={replay?.id ?? 0} step={step} previous={previous} tab={inspectionTab} setTab={setInspectionTab} showStack={prefs.views.stack}
                 hiddenVariables={hiddenVariables} onHideVariable={hideVariable} onRestoreVariables={restoreVariables}
                 onClose={() => setPrefs(old => ({ ...old, inspector: false }))} focus={focusedVariable} onFocus={name => {

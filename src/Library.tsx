@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { ArrowUpRight, Binary, Braces, CodeXml, GitFork, Layers3, ListTree, Search } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { ArrowUpRight, Binary, Braces, CodeXml, GitFork, Layers3, ListTree, Search, X } from 'lucide-react';
 import { SAMPLES } from '../js/samples.js';
 
 export type ExampleName = keyof typeof SAMPLES;
@@ -32,13 +32,15 @@ export const exampleDescription = (name: string) => topics.find(([key]) => key =
 export function Library({ active, onExample, onWrite, onInterview }: { active: boolean; onExample: (name: ExampleName) => void; onWrite: () => void; onInterview: () => void }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Group | 'All'>('All');
+  const search = useRef<HTMLInputElement>(null);
+  const clearQuery = () => { setQuery(''); search.current?.focus(); };
   const result = useMemo(() => topics.filter(([name, group, summary]) =>
     (filter === 'All' || group === filter) && (name + ' ' + group + ' ' + summary).toLowerCase().includes(query.trim().toLowerCase())), [filter, query]);
 
-  return <main className="library-page" hidden={!active} aria-labelledby="library-title">
+  return <main className="library-page" hidden={!active} aria-labelledby="library-title" tabIndex={-1}>
     <section className="library-intro">
       <div className="library-lead">
-        <h2 id="library-title" tabIndex={-1}>See your code run.</h2>
+        <h1 id="library-title" tabIndex={-1}>See your code run.</h1>
         <p>Write Python or open an example. Step through it to see how the data changes.</p>
         <div className="library-start">
           <button className="button primary" type="button" onClick={onWrite}><CodeXml />Open custom code</button>
@@ -50,18 +52,20 @@ export function Library({ active, onExample, onWrite, onInterview }: { active: b
         <span className="feature-plot" aria-hidden="true">
           {[5, 2, 9, 1, 6].map((value, index) => <span className="feature-bar" key={value} data-compare={index < 2} style={{ height: (value + 2) * 9 + '%' }}>{value}</span>)}
         </span>
-        <span className="feature-foot">Compare neighboring values<ArrowUpRight size={16} /></span>
+        <span className="feature-foot">Compare neighboring values</span>
       </button>
     </section>
     <section className="library-examples" id="library-examples" tabIndex={-1} aria-labelledby="examples-title">
-      <div className="catalog-heading"><h3 id="examples-title">Example library</h3>
-        <label className="catalog-search"><Search size={17} /><span className="sr-only">Filter examples</span>
-          <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Find an algorithm" /></label>
+      <div className="catalog-heading"><h2 id="examples-title">Example library</h2>
+        <div className="catalog-search"><Search size={17} aria-hidden="true" />
+          <input ref={search} aria-label="Filter examples" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Find an algorithm" />
+          {query && <button type="button" className="catalog-clear" aria-label="Clear example search" onClick={clearQuery}><X size={15} /></button>}
+        </div>
       </div>
       <div className="catalog-filters" role="group" aria-label="Filter by topic">
         {(['All', ...groups] as const).map(group => <button type="button" key={group} aria-pressed={filter === group} onClick={() => setFilter(group)}>{group}</button>)}
       </div>
-      <p className="sr-only" aria-live="polite">{result.length} {result.length === 1 ? 'example' : 'examples'}</p>
+      <p className={query || filter !== 'All' ? 'catalog-count' : 'sr-only'} role="status">{result.length} {result.length === 1 ? 'example' : 'examples'}</p>
       {result.length ? <div className="catalog-grid">{result.map(([name, group, summary]) => {
         const Icon = icons[group];
         return <button type="button" key={name} className="example-option catalog-card" aria-label={name} onClick={() => onExample(name)}>
@@ -72,7 +76,7 @@ export function Library({ active, onExample, onWrite, onInterview }: { active: b
         </button>;
       })}</div> : <div className="catalog-empty"><p>No examples match those filters.</p>
         <div className="catalog-recovery">
-          <button type="button" className="button neutral" onClick={() => { setQuery(''); setFilter('All'); }}>Clear filters</button>
+          <button type="button" className="button neutral" onClick={() => { clearQuery(); setFilter('All'); }}>Clear filters</button>
           <button type="button" className="button neutral" onClick={() => onExample('Permutations')}>Try permutations</button>
           <button type="button" className="button primary" onClick={onWrite}>Use custom code</button>
         </div></div>}

@@ -30,8 +30,8 @@ export function CallTree({ replay, index, beat, zoom, fit, moving, speed }: Prop
   const { cards, width, height, cardWidth } = useMemo(() => {
     const nodes = calls.slice(0, known);
     const label = (node: CallNode) => replay.watch.callPaths?.get(node.born) ?? node.lab ?? 'Call';
-    const cardWidth = Math.min(218, Math.max(96, ...nodes.map(node => label(node).length * 8 + 24)));
-    const pitch = cardWidth + 24, row = 76, margin = 16;
+    const cardWidth = Math.min(258, Math.max(96, ...nodes.map(node => label(node).length * 8 + 24)));
+    const pitch = cardWidth + 24, row = 86, margin = 16;
     const depth: number[] = [], x: number[] = [];
     let leaves = 0, levels = 0;
     for (const node of nodes) {
@@ -64,6 +64,11 @@ export function CallTree({ replay, index, beat, zoom, fit, moving, speed }: Prop
 
   const scale = fit && size.width && size.height ? Math.min(1, size.width / width, size.height / height) : zoom;
   const current = active && cards[active.id];
+  const completed = Boolean(replay.steps[index]?.done);
+  const shownReturn = (node: CallNode) => {
+    if (node.end > index) return undefined;
+    return replay.watch.scene.kind === 'graph' && node.p !== undefined && node.rv === 'None' ? undefined : node.rv;
+  };
   useLayoutEffect(() => {
     if (!host.current) return;
     host.current.scrollLeft = !fit && current ? current.x * scale - size.width / 2 : 0;
@@ -79,21 +84,22 @@ export function CallTree({ replay, index, beat, zoom, fit, moving, speed }: Prop
 
   return <div className="diagram-window call-window" ref={host} tabIndex={0} aria-label="Call tree viewport"
     onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) event.stopPropagation(); }}>
-    {!cards.length ? <p className="scene-empty">Function calls will appear here.</p> :
+    {!cards.length ? <p className="scene-empty">Advance playback to the first function call.</p> :
       <svg className="watch-tree" viewBox={`0 0 ${width} ${height}`} width={width * scale} height={height * scale}
         style={{ marginBlock: Math.max(0, (size.height - height * scale) / 2) }} role="img" aria-label="Call tree">
         {cards.map(({ node, x, y }) => {
           const parent = node.p === undefined ? undefined : cards[node.p];
-          return parent && <line className="call-link" key={node.id} x1={parent.x} y1={parent.y + 17} x2={x} y2={y - 17} />;
+          return parent && <line className="call-link" key={node.id} x1={parent.x}
+            y1={parent.y + (shownReturn(parent.node) ? 39 : 17)} x2={x} y2={y - 17} />;
         })}
         {cards.map(({ node, x, y, label }) => {
           const hasPath = replay.watch.callPaths?.has(node.born);
-          const returned = node.end <= index ? node.rv : undefined;
+          const returned = shownReturn(node);
           const selected = node.id === active?.id;
           const limit = Math.max(5, Math.floor((cardWidth - 18) / 8));
           const shorten = (value: string) => value.length > limit ? value.slice(0, limit - 1) + '…' : value;
           return <g key={node.id} transform={`translate(${x} ${y})`}>
-            <g className="watch-call" ref={selected ? highlighted : undefined} data-active={selected} data-call-id={node.id}>
+            <g className="watch-call" ref={selected ? highlighted : undefined} data-active={selected} data-complete={completed} data-call-id={node.id}>
               <title>{label}{hasPath ? ' · ' + node.lab : ''}{returned ? ' → ' + returned : ''}</title>
               <rect x={-cardWidth / 2} y="-17" width={cardWidth} height="34" rx="7" />
               <text textAnchor="middle" dy={hasPath ? '0' : '.35em'}>{shorten(label)}</text>

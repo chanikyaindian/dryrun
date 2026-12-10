@@ -31,7 +31,7 @@ export function CallTreePanel({ id, replay, index, motion, speed, fit, onFit, be
         <button className="button neutral compact" type="button" aria-pressed={fit} onClick={() => onFit(true)}>Fit tree</button>
         <button className="button neutral compact" type="button" aria-pressed={!fit} onClick={() => onFit(false)}>Follow active call</button>
       </div>
-    </> : <p className="scene-empty">Function calls will appear here when your code calls a function.</p>}
+    </> : <p className="scene-empty">{replay ? 'This run has no Python function calls.' : 'Run Python code to see its function calls.'}</p>}
   </section>;
 }
 

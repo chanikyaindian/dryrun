@@ -4,7 +4,7 @@ import { isHeap, kind, drawPoints, drawBits, drawNet, drawGrid, drawIv, heapTree
 const objs = new Map();
 
 export function drawStage(wrap, step, frame, previous, lastViewed, {
-  views, roles, topics, speed, focus, relevance, indexNames, scene, withSummary, showSupporting, nativeArrays, pinned, selectedOnly, omitNames = /** @type {string[]} */ ([]), omitReference = /** @type {string | number | undefined} */ (undefined),
+  views, roles, topics, speed, focus, relevance, indexNames, scene, graphProgress, withSummary, showSupporting, nativeArrays, pinned, selectedOnly, omitNames = /** @type {string[]} */ ([]), omitReference = /** @type {string | number | undefined} */ (undefined),
 }) {
   const frames = step.F.length > 1 ? [step.F[0], frame] : [frame];
   const refs = new Map();
@@ -87,7 +87,7 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
     const label = names.join(', ');
     if (type === 'grid') drawGrid(element, label, heap, step, lastViewed, frame.v);
     else if (type === 'iv') drawIv(element, label, heap, step, frame.v);
-    else if (type === 'net') drawNet(element, label, heap, step, frames);
+    else if (type === 'net') drawNet(element, label, heap, step, frames, String(id) === scene.id ? graphProgress : undefined);
     else if (type === 'points') drawPoints(element, label, heap, step);
     else if (type === 'list') {
       const row = nativeArrays.get(String(id));

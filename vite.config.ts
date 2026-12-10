@@ -1,7 +1,8 @@
 import { defineConfig, type Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
-const runtime = 'https://cdn.jsdelivr.net/pyodide/v0.29.5/full/';
 const policy = (dev = false) => [
   "default-src 'none'",
   "script-src 'self'",
@@ -10,7 +11,7 @@ const policy = (dev = false) => [
   "img-src 'self' data:",
   "frame-src 'self'",
   "worker-src 'none'",
-  "connect-src 'self' " + runtime + (dev ? ' ws: wss:' : ''),
+  "connect-src 'self'" + (dev ? ' ws: wss:' : ''),
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -48,4 +49,25 @@ function securityHeaders(): Plugin {
   };
 }
 
-export default defineConfig({ base: './', plugins: [securityHeaders()] });
+function rawPythonScripts(): Plugin {
+  const require = createRequire(import.meta.url);
+  return {
+    name: 'dryrun-raw-python-scripts',
+    configureServer(server) {
+      // Vite transforms .js requests in development. The sandbox needs the original verified bytes.
+      const scripts = new Map(['pyodide.js', 'pyodide.asm.js'].map(name =>
+        ['/node_modules/pyodide/' + name, readFileSync(require.resolve('pyodide/' + name))]));
+      server.middlewares.use((request, response, next) => {
+        const [path, query] = (request.url ?? '').split('?');
+        if (query && query !== 'no-inline') return next();
+        const bytes = scripts.get(path);
+        if (!bytes || request.method !== 'GET') return next();
+        response.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        response.setHeader('Content-Length', bytes.length);
+        response.end(bytes);
+      });
+    },
+  };
+}
+
+export default defineConfig({ base: './', plugins: [securityHeaders(), rawPythonScripts()] });

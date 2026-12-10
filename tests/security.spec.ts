@@ -1,3 +1,4 @@
+import { pythonLoader } from './python-runtime';
 import { expect, test, type Page } from '@playwright/test';
 import { parseTrace } from '../js/engine/trace-boundary.js';
 
@@ -101,7 +102,7 @@ print(hasattr(random, 'dryrun_probe'))`);
 });
 
 test('the app rejects a tampered Python runtime download', async ({ page }) => {
-  await page.route('https://cdn.jsdelivr.net/pyodide/v0.29.5/full/pyodide.js', route =>
+  await page.route(pythonLoader, route =>
     route.fulfill({ contentType: 'text/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: 'throw Error("tampered");' }));
   await page.goto('/#write');
   await page.getByRole('textbox', { name: 'Python code' }).fill('print(123)');

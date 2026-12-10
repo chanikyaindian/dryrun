@@ -1,12 +1,12 @@
-import { ListTree, Maximize, Play, Square, Terminal } from 'lucide-react';
-import { useLayoutEffect, useRef } from 'react';
+import { ArrowDown, Copy, ListTree, Maximize, Minimize, Play, Square, Terminal } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { VisualPicker, type VisualSelection } from './VisualPicker';
 
 export type RunDestination = 'inspect' | 'inspect-fullscreen' | 'watch' | 'output';
 type ToolbarProps = {
   source: string; pending: boolean;
   onRun: (destination: RunDestination) => void;
-  onStop: () => void;
+  onStop: () => void; onExitFullscreen?: () => void;
   selection: VisualSelection; onSelection: (selection: VisualSelection) => void;
 };
 type ConsoleProps = {
@@ -15,18 +15,20 @@ type ConsoleProps = {
   prompt: { limit: number; send: (line: string) => boolean } | null;
 };
 
-export function WriteToolbar({ source, pending, onRun, onStop, selection, onSelection }: ToolbarProps) {
+export function WriteToolbar({ source, pending, onRun, onStop, onExitFullscreen, selection, onSelection }: ToolbarProps) {
   const disabled = !source.trim() || pending;
   return <div className="write-toolbar">
-    {pending
-      ? <button className="button primary write-run" type="button" onClick={onStop}><Square />Stop</button>
-      : <button className="button primary write-run" type="button" disabled={disabled} onClick={() => onRun('output')} title="Ctrl or Cmd + Enter"><Play />Run code</button>}
+    <button className="button primary write-run" type="button" disabled={!source.trim() && !pending}
+      onClick={pending ? onStop : () => onRun('output')} title={pending ? 'Stop Python' : 'Ctrl or Cmd + Enter'}
+      aria-keyshortcuts={pending ? undefined : 'Control+Enter Meta+Enter'}>{pending ? <><Square />Stop</> : <><Play />Run code</>}</button>
     <div className="write-destinations" role="group" aria-label="Visualize execution">
       <button className="button neutral" type="button" disabled={disabled} onClick={() => onRun('inspect-fullscreen')}><Maximize />Visualize in full screen</button>
       <button className="button neutral" type="button" disabled={disabled} onClick={() => onRun('inspect')}><ListTree />Visualize</button>
       <button className="button neutral" type="button" disabled={disabled} onClick={() => onRun('watch')}><Play />Watch</button>
     </div>
     <VisualPicker source={source} selection={selection} onChange={onSelection} dismissOnOutside />
+    {onExitFullscreen && <button className="icon-button write-fullscreen-exit" type="button" aria-label="Exit full screen"
+      title="Exit fullscreen (Esc)" onClick={onExitFullscreen}><Minimize /></button>}
   </div>;
 }
 
@@ -34,8 +36,17 @@ export function WriteConsole({ pending, pendingMessage, error, output, terminalO
   const terminal = useRef<HTMLDivElement>(null);
   const stdin = useRef<HTMLInputElement>(null);
   const follow = useRef(true);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
   const transcript = pending || output === undefined ? terminalOutput : output;
   useLayoutEffect(() => {
+    setCopyStatus('');
+  }, [transcript]);
+  useLayoutEffect(() => {
+    if (!transcript) {
+      follow.current = true;
+      setAwayFromLatest(false);
+    }
     if (terminal.current && (follow.current || prompt)) terminal.current.scrollTop = terminal.current.scrollHeight;
   }, [transcript, prompt]);
   useLayoutEffect(() => {
@@ -47,23 +58,38 @@ export function WriteConsole({ pending, pendingMessage, error, output, terminalO
   return <section className="write-output" aria-label="Output" aria-describedby="write-output-heading">
     <div className="terminal-heading">
       <h2 id="write-output-heading"><Terminal aria-hidden="true" />Console</h2>
-      <span className="console-status" role="status" data-pending={pending}>
-        {pending ? pendingMessage : error ? error === 'Run stopped.' ? 'Stopped' : 'Error' : output !== undefined ? 'Finished' : 'Ready'}
-      </span>
+      <div className="terminal-tools">
+        <span className="console-status" role="status" data-pending={pending}>
+          {copyStatus || (pending ? pendingMessage : error ? error === 'Run stopped.' ? 'Stopped' : 'Error' : output !== undefined ? 'Finished' : 'Ready')}
+        </span>
+        {!!transcript && !pending && <button className="icon-button" type="button" aria-label="Copy console output" title="Copy console output" onClick={async () => {
+          try { await navigator.clipboard.writeText(transcript); setCopyStatus('Copied'); }
+          catch { setCopyStatus('Could not copy'); }
+        }}><Copy /></button>}
+      </div>
     </div>
-    <div ref={terminal} className="terminal-body" onScroll={event => {
+    <div ref={terminal} className="terminal-body" tabIndex={0} aria-label="Console transcript" onScroll={event => {
       const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
       follow.current = scrollHeight - scrollTop - clientHeight <= 24;
+      setAwayFromLatest(!follow.current);
     }}>
       <div className={transcript || error ? 'terminal-transcript' : 'terminal-empty'} role="log">
-        {transcript && <pre tabIndex={0}>{transcript}</pre>}
+        {transcript && <pre>{transcript}</pre>}
         {!pending && error && <p className="write-output-error">{error}</p>}
-        {!error && !transcript && <>
+        {!error && !transcript && !pending && <>
           <Terminal aria-hidden="true" />
-          <p>{pending ? prompt ? 'Waiting for input' : 'Running Python' : output === '' ? 'Your code printed nothing.' : 'Run code to see output here.'}</p>
+          <p>{output === '' ? 'Your code printed nothing.' : 'Run code to see output here.'}</p>
         </>}
       </div>
     </div>
+    {awayFromLatest && !prompt && <button className="button neutral compact terminal-jump" type="button" onClick={() => {
+      const body = terminal.current;
+      if (!body) return;
+      follow.current = true;
+      body.scrollTop = body.scrollHeight;
+      setAwayFromLatest(false);
+      body.focus({ preventScroll: true });
+    }}><ArrowDown />Show latest output</button>}
     {prompt && <form className="terminal-input" onSubmit={event => {
       event.preventDefault();
       if (stdin.current) prompt.send(stdin.current.value);

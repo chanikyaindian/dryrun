@@ -1,3 +1,4 @@
+import { pythonAssets } from './python-runtime';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openWatchOptions } from './watch-helpers';
 import { SAMPLES } from '../js/samples.js';
@@ -201,7 +202,7 @@ print(values)`);
 });
 
 test('default Watch hides debugging chrome and Visualize opens at the same line', async ({ page }) => {
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/#watch');
   await expect(player(page).locator('[data-scene="array"]')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Code editor' })).toBeHidden();
@@ -225,7 +226,7 @@ test('fullscreen fallback keeps the caption and returns focus and position', asy
   await page.addInitScript(() => {
     Object.defineProperty(Element.prototype, 'requestFullscreen', { value: () => Promise.reject(Error('Unavailable')) });
   });
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#watch');
   await expect(player(page).locator('.array-glyph')).toHaveCount(5);
@@ -299,9 +300,41 @@ while pending:
   await expect(player(page).locator('.watch-edge')).toHaveCount(0);
 });
  
+test('connected components keep visited nodes and saved groups in both playback views', async ({ page }) => {
+  await page.goto('/');
+  await custom(page, `def connected_components(graph):
+    visited = set()
+    components = []
+    def dfs(node, component):
+        visited.add(node)
+        component.append(node)
+        for neighbor in graph[node]:
+            if neighbor not in visited:
+                dfs(neighbor, component)
+    for node in graph:
+        if node not in visited:
+            component = []
+            dfs(node, component)
+            components.append(component)
+    return components
+graph = {0: [1], 1: [0, 2], 2: [1], 3: [4], 4: [3], 5: []}
+print(connected_components(graph))`);
+  await findBeat(page, /Mark 0 as visited/);
+  await expect(player(page).locator('.graph-progress')).toContainText('1 of 6 visited');
+  await expect(player(page).locator('.watch-node[data-active="true"] > text')).toHaveText('0');
+  await timeline(page).press('End');
+  await expect(player(page).locator('.watch-node[data-processed="true"]')).toHaveCount(6);
+  await expect(player(page).locator('.watch-node[data-active="true"]')).toHaveCount(0);
+  await expect(player(page).locator('.watch-edge')).toHaveCount(3);
+  await expect(player(page).locator('.graph-components li')).toHaveText(['[0, 1, 2]', '[3, 4]', '[5]']);
+  await inspect(page).click();
+  await expect(page.locator('.diagram-viewport .gn.vis')).toHaveCount(6);
+  await expect(page.locator('.graph-inspect-progress')).toHaveText('6 of 6 visited · Components [0, 1, 2] · [3, 4] · [5]');
+});
+
 test('Watch animates a real swap and seeks without replaying the animation', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.addInitScript(() => {
     const animate = Element.prototype.animate;
     Element.prototype.animate = function(...args) {
@@ -321,7 +354,7 @@ test('Watch animates a real swap and seeks without replaying the animation', asy
 });
 
 test('native fullscreen preserves zoom and the current Watch event', async ({ page }) => {
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/#watch');
   test.skip(!(await page.evaluate(() => document.fullscreenEnabled)), 'This browser does not expose native fullscreen');
   await openExample(page, 'BFS with queue');
@@ -507,7 +540,7 @@ print(parent)`);
 });
 
 test('linked-list reversal follows actual pointer changes in Watch', async ({ page }) => {
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/#watch');
   await openExample(page, 'Linked list reverse');
   const links = player(page).getByRole('img', { name: 'Node links' });
@@ -519,7 +552,7 @@ test('linked-list reversal follows actual pointer changes in Watch', async ({ pa
 });
 
 test('compact layouts keep graph controls and editor navigation inside the viewport', async ({ page }) => {
-  await page.context().route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.context().route(pythonAssets, route => route.abort());
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/#watch');
   await openExample(page, 'BFS with queue');
