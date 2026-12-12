@@ -34,9 +34,15 @@ export const Engine = {
         else this.reset(worker);
         reject(Error(message));
       };
-      const timer = setTimeout(() => fail('Python took too long to start. Select Run to retry.'), 35000);
+      const timeout = () => fail('Python took too long to start. Select Run to retry.');
+      let timer = setTimeout(timeout, 35000);
       this.cancelStartup = () => fail('Run stopped.');
-      worker.oninitializing = () => this.badge('Starting Python…');
+      worker.oninitializing = () => {
+        // Downloading assets and compiling a fresh runtime are separate phases.
+        clearTimeout(timer);
+        timer = setTimeout(timeout, worker.downloading ? 55000 : 35000);
+        this.badge('Starting Python…');
+      };
       worker.onerror = () => fail('Could not load the Python runtime. Select Run to retry.');
       worker.onmessage = ({ data }) => {
         if (this.worker !== worker || !data || typeof data !== 'object') return;

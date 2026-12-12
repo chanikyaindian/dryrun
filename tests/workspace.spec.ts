@@ -13,7 +13,7 @@ async function inspect(page: Page) {
 async function example(page: Page, name: string) {
   await page.locator('header').getByRole('button', { name: name === 'My code' ? 'Custom code' : 'Examples', exact: true }).click();
   if (name !== 'My code') {
-    await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('link', { name, exact: true }).click();
     await writeActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Watch event' })).toBeVisible();
     await inspect(page);
@@ -62,7 +62,7 @@ test('desktop Watch variables, hidden visualization restore, theme, and Visualiz
   await offline(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'BFS with queue', exact: true }).click();
+  await page.getByRole('link', { name: 'BFS with queue', exact: true }).click();
   await writeActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
   const watch = page.locator('.watch-player');
   await watch.getByRole('slider', { name: 'Watch event' }).press('End');
@@ -170,16 +170,16 @@ test('the main navbar toggle works across Examples, Watch, Visualize and Write',
   await expect(header).toBeHidden();
   await expect(show).toBeFocused();
 
-  await page.getByRole('button', { name: 'Bubble sort', exact: true }).click();
+  await page.getByRole('link', { name: 'Bubble sort', exact: true }).click();
   await writeActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
-  await expect(page).toHaveURL(/#watch\?example=Bubble%20sort$/);
+  await expect(page).toHaveURL(/\/examples\/bubble-sort\/#watch$/);
   await expect(header).toBeHidden();
   await openWatchOptions(page);
   await page.getByRole('button', { name: 'Visualize this step' }).click();
-  await expect(page).toHaveURL(/#inspect\?example=Bubble%20sort$/);
+  await expect(page).toHaveURL(/\/examples\/bubble-sort\/#inspect$/);
   await expect(header).toBeHidden();
   await page.getByRole('button', { name: 'Edit a copy' }).click();
-  await expect(page).toHaveURL(/#write$/);
+  await expect(page).toHaveURL(/\/python-compiler\/$/);
   await page.reload();
   await expect(header).toBeHidden();
 
@@ -191,7 +191,7 @@ test('the main navbar toggle works across Examples, Watch, Visualize and Write',
   await expect(hide).toBeFocused();
   await header.getByRole('button', { name: 'Examples', exact: true }).click();
   await hide.click();
-  await page.getByRole('button', { name: 'Recursion (Fibonacci)', exact: true }).click();
+  await page.getByRole('link', { name: 'Recursion (Fibonacci)', exact: true }).click();
   await writeActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Fullscreen', exact: true })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -216,8 +216,7 @@ test('Write can run an edited draft directly in fullscreen Visualize', async ({ 
   await page.getByRole('slider', { name: 'Playback step' }).press('End');
   await expect(page.locator('#stage .obj:visible').first()).toBeInViewport();
   await page.getByRole('button', { name: 'Exit full screen' }).click();
-  const navigation = page.getByRole('navigation', { name: 'Dryrun pages' });
-  await navigation.getByRole('button', { name: 'Visualize in full screen' }).click();
+  await page.getByRole('button', { name: 'Visualize in full screen' }).click();
   await expect(page.getByRole('dialog', { name: 'Visualize in full screen' })).toBeVisible();
   await page.getByRole('button', { name: 'Exit full screen' }).click();
   await last(page);
@@ -230,7 +229,7 @@ test('compact Visualize opens on the visuals and keeps drawing in fullscreen', a
   await offline(page);
   await page.setViewportSize({ width: 680, height: 760 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Bubble sort', exact: true }).click();
+  await page.getByRole('link', { name: 'Bubble sort', exact: true }).click();
   await writeActions(page).getByRole('button', { name: 'Visualize in full screen', exact: true }).click();
   const fullscreen = page.getByRole('dialog', { name: 'Visualize in full screen' });
   const cards = page.locator('#stage .obj:visible');
@@ -245,7 +244,7 @@ test('compact Visualize opens on the visuals and keeps drawing in fullscreen', a
   await expect(cards).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Examples', exact: true }).click();
-  await page.getByRole('button', { name: 'BFS with queue', exact: true }).click();
+  await page.getByRole('link', { name: 'BFS with queue', exact: true }).click();
   await writeActions(page).getByRole('button', { name: 'Visualize', exact: true }).click();
   await expect(sections.getByRole('button', { name: 'Canvas', exact: true })).toHaveAttribute('aria-current', 'page');
   await slider(page).press('End');
@@ -338,7 +337,8 @@ test('fullscreen variable panels follow playback and match normal Watch', async 
   await expect(page.getByRole('region', { name: 'Watch variables', exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Visualize in full screen' }).click();
+  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Visualize', exact: true }).click();
+  await page.getByRole('button', { name: 'Visualize in full screen' }).click();
   const inspect = page.getByRole('dialog', { name: 'Visualize in full screen' });
   const inspectToggle = inspect.getByRole('button', { name: 'Show variables' });
   const inspectVars = inspect.getByRole('region', { name: 'Full screen variables' });
@@ -487,7 +487,7 @@ test('bundled lessons expose their key decision and finish with the offline engi
   };
   for (const sample of samples) {
     await page.locator('header').getByRole('button', { name: 'Examples', exact: true }).click();
-    await page.getByRole('button', { name: sample, exact: true }).click();
+    await page.getByRole('link', { name: sample, exact: true }).click();
     await expect(page.getByRole('heading', { name: sample, exact: true })).toBeVisible();
     await writeActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Watch event' })).toBeVisible();

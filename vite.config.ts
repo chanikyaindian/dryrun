@@ -1,3 +1,4 @@
+import { buildPages } from './build/pages.ts';
 import { defineConfig, type Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -25,6 +26,7 @@ function securityHeaders(): Plugin {
       response.setHeader('Referrer-Policy', 'no-referrer');
       response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
       if (pathname.endsWith('/python-runner.html')) {
+        response.setHeader('X-Robots-Tag', 'noindex, nofollow');
         response.setHeader('Content-Security-Policy', "frame-ancestors 'self'; sandbox allow-scripts");
         response.setHeader('X-Frame-Options', 'SAMEORIGIN');
       } else if (pathname.endsWith('/') || pathname.endsWith('.html') || request.headers.accept?.includes('text/html')) {
@@ -70,4 +72,10 @@ function rawPythonScripts(): Plugin {
   };
 }
 
-export default defineConfig({ base: './', plugins: [securityHeaders(), rawPythonScripts()] });
+export default defineConfig({
+  base: '/',
+  plugins: [securityHeaders(), rawPythonScripts(), {
+    name: 'dryrun-public-pages', apply: 'build', enforce: 'post',
+    writeBundle({ dir }) { if (dir) buildPages(dir); },
+  }],
+});

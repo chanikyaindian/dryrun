@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "check:launch": "npm run build && node --test tests/launch.check.mjs tests/replay.check.mjs tests/custom-visuals.check.mjs",
     "test": "playwright test"
   },
   "dependencies": {

@@ -19,13 +19,13 @@ services:
         value: camera=(), microphone=(), geolocation=(), payment=(), usb=()
       - path: /
         name: Content-Security-Policy
-        value: "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'self'; worker-src 'none'; connect-src 'self' https://cdn.jsdelivr.net/pyodide/v0.29.5/full/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        value: "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'self'; worker-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
       - path: /
         name: X-Frame-Options
         value: DENY
       - path: /index.html
         name: Content-Security-Policy
-        value: "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'self'; worker-src 'none'; connect-src 'self' https://cdn.jsdelivr.net/pyodide/v0.29.5/full/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        value: "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'self'; worker-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
       - path: /index.html
         name: X-Frame-Options
         value: DENY
@@ -35,3 +35,33 @@ services:
       - path: /python-runner.html
         name: X-Frame-Options
         value: SAMEORIGIN
+      - path: /python-compiler*
+        name: Content-Security-Policy
+        value: "frame-ancestors 'none'"
+      - path: /python-compiler*
+        name: X-Frame-Options
+        value: DENY
+      - path: /top-interview-150*
+        name: Content-Security-Policy
+        value: "frame-ancestors 'none'"
+      - path: /top-interview-150*
+        name: X-Frame-Options
+        value: DENY
+      - path: /examples/*
+        name: Content-Security-Policy
+        value: "frame-ancestors 'none'"
+      - path: /examples/*
+        name: X-Frame-Options
+        value: DENY
+      - path: /404.html
+        name: Content-Security-Policy
+        value: "frame-ancestors 'none'"
+      - path: /404.html
+        name: X-Frame-Options
+        value: DENY
+      - path: /python-runner.html
+        name: X-Robots-Tag
+        value: noindex, nofollow
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable

@@ -250,7 +250,12 @@ class Tracer:
         params = code.co_varnames[:code.co_argcount + code.co_kwonlyargcount]
         if params and params[0] == 'self' and 'self' in frame.f_locals:
             name = type_name(frame.f_locals['self']) + '.' + name
-        return {'n': name, 'a': params, 'v': self.variables(frame.f_locals, heap)}
+        scope = frame.f_locals
+        # Python 3.13 can expose only the iteration variables in f_locals
+        # during an inlined module comprehension. Keep its inputs in view.
+        if name == '<module>' and scope is not frame.f_globals:
+            scope = {**frame.f_globals, **scope}
+        return {'n': name, 'a': params, 'v': self.variables(scope, heap)}
 
     def snapshot(self, frame=None, **event):
         if len(self.steps) >= MAX_STEPS:
@@ -317,7 +322,10 @@ class Tracer:
         for expr in expressions:
             try:
                 value, index = self.peek(expr.value, frame), self.peek(expr.slice, frame)
-                if type(value) in (list, tuple, array.array, collections.deque, bytes, bytearray):
+                if type(value) is str and isinstance(expr.value, ast.Name):
+                    if type(index) is int and -len(value) <= index < len(value) <= 80:
+                        self.reads.append(f's:{expr.value.id}:{index % len(value)}')
+                elif type(value) in (list, tuple, array.array, collections.deque, bytes, bytearray):
                     if type(index) is int and -len(value) <= index < len(value):
                         self.reads.append(f'{self.idof(value)}:{index % len(value)}')
             except (LookupError, ArithmeticError, TypeError):
@@ -462,7 +470,54 @@ def features(tree):
         if isinstance(n, ast.For) and isinstance(n.target, ast.Name):
             lv = n.target.id
             if any(isinstance(m, (ast.While, ast.If)) and any(isinstance(a, ast.AugAssign) and isinstance(a.op, ast.Add) and isinstance(a.target, ast.Name) and a.target.id != lv and isinstance(a.value, ast.Constant) and a.value.value == 1 for a in ast.walk(m)) for m in ast.walk(n)): F.add('@window')
-    return sorted(F)
+    # Only describe syntax. Replay resolves these names against the actual
+    # frame at each executed line, without evaluating user expressions again.
+    flow = set()
+    for node in nodes:
+        if len(flow) >= 512:
+            break
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            flow.add(f'@use:{node.lineno}:{node.id}')
+        if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
+                and isinstance(node.slice, ast.Name)):
+            flow.add(f'@index:{node.lineno}:{node.value.id}:{node.slice.id}')
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            expr = node.value
+            source = None
+            if isinstance(expr, (ast.ListComp, ast.SetComp, ast.DictComp)):
+                source = expr.generators[0].iter
+            elif (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.args
+                  and expr.func.id in ('sorted', 'list', 'tuple', 'set', 'dict')):
+                source = expr.args[0]
+            elif isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Slice):
+                source = expr.value
+            if isinstance(source, ast.Name):
+                flow.add(f'@from:{node.lineno}:{source.id}:{node.targets[0].id}')
+        if isinstance(node, (ast.BinOp, ast.AugAssign)) and isinstance(node.op, (
+                ast.BitOr, ast.BitAnd, ast.BitXor, ast.LShift, ast.RShift)):
+            for operand in ast.iter_child_nodes(node):
+                if isinstance(operand, ast.Name):
+                    flow.add(f'@bit:{node.lineno}:{operand.id}')
+        if isinstance(node, ast.Return):
+            values = [node.value]
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'print':
+            values = node.args
+        else:
+            values = []
+        for value in values:
+            if isinstance(value, ast.Name):
+                flow.add(f'@result:{node.lineno}:{value.id}')
+        if isinstance(node, ast.For):
+            seq, target, index = node.iter, node.target, ''
+            if (isinstance(seq, ast.Call) and isinstance(seq.func, ast.Name)
+                    and seq.func.id == 'enumerate' and len(seq.args) == 1 and not seq.keywords
+                    and isinstance(target, ast.Tuple) and len(target.elts) == 2
+                    and all(isinstance(item, ast.Name) for item in target.elts)):
+                index, target, seq = target.elts[0].id, target.elts[1], seq.args[0]
+            if isinstance(seq, ast.Name) and isinstance(target, ast.Name):
+                flow.add(f'@loop:{node.lineno}:{seq.id}:{target.id}:{node.body[0].lineno}:{node.body[-1].end_lineno}:{index}')
+    # Reserve the original feature budget for detector signals.
+    return sorted(F) + sorted(flow)[:min(512, max(0, 1024 - len(F)))]
 
 
 EMPTY_FRAME = {'n': '<module>', 'a': [], 'v': {}}

@@ -5,10 +5,12 @@ import { displayEdges, graphLayout } from './graph-layout.js';
 
 let graphMarker = 0;
 
-const GRAPH_NAME = /graph|adj|neigh|edge|route|road|flight|conn|friend|prereq|dep/;
-const EDGE_NAME = /edge|road|flight|conn|prereq|pair/;
-const PARENT_NAME = /parent|^uf$|dsu|^par$/;
-const HEAP_NAME = /heap|^pq$|priority|^seg|^st$/;
+// Match whole identifier segments. "depth", "pairs", "st" and "ledger"
+// alone do not establish an adjacency list, edge list or heap.
+const GRAPH_NAME = /(?:^|_)(?:graph|adj|adjacency|neighbou?rs?|edges?|routes?|roads?|flights?|connections?|friends?|prereqs?|dependencies|deps)(?:_|$)|^(?:adjList|edgeList|adjacencyList|adjacencyMatrix)$/i;
+const EDGE_NAME = /(?:^|_)(?:edges?|roads?|flights?|connections?|prereqs?)(?:_|$)|^edgeList$/i;
+const PARENT_NAME = /^(?:parents?|uf|dsu|par)$/i;
+const HEAP_NAME = /^(?:(?:min|max)?_?heap|pq|priority_?queue|seg(?:ment)?_?tree)$/i;
 const isHeap = (name, roles) => HEAP_NAME.test(name) || roles.has('@heapvar:' + name);
 const plain = value => value === null || typeof value !== 'object';
 const series = (heap, value) => {
@@ -99,9 +101,9 @@ function kind(item, step, name, roles, topics) {
   if (rows.length && rows.every(row => row && row.every(value => plain(value) || value?.p !== undefined))) {
     if (/^(points?|vertices|polygon|hull|coords|coordinates)$/i.test(name) &&
       rows.every(row => row.length === 2 && row.every(value => Number.isFinite(value) && Math.abs(value) < 1e100))) return 'points';
-    const intervalName = /interv|meet|slot|range|merg|sched|job|task|event/.test(name);
+    const intervalName = /(?:^|_)(?:intervals?|meetings?|slots?|ranges?|merged|schedule|jobs?|tasks?|events?)(?:_|$)/i.test(name);
     if (rows.every(row => row.length === 2 && row.every(Number.isFinite) && row[0] <= row[1]) &&
-      (intervalName || topics.has('Intervals & Line Sweep'))) return 'iv';
+      intervalName) return 'iv';
     if (rows[0].length && rows.every(row => row.length === rows[0].length)) return 'grid';
   }
   return item.v.every(value => plain(value) || value?.p !== undefined) ? 'list' : 'card';
@@ -138,8 +140,8 @@ function drawBits(element, name, value, previous) {
     [...bits].map((bit, index) => '<span class="' + (before[index] !== bit ? 'chg' : '') +
       '" title="Bit ' + (shown - index - 1) + '">' + bit + '</span>').join('') + '</div>';
 }
-function drawNet(element, name, heap, step, frames, progress) {
-  const network = netOf(heap, step, name);
+function drawNet(element, name, heap, step, frames, progress, shapeName = name) {
+  const network = netOf(heap, step, shapeName);
   const { N: nodes, E: edges, dir: directed } = network;
   const width = Math.min(640, Math.max(330, nodes.length * 64));
   const height = Math.round(width * .62);

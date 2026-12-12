@@ -1,3 +1,4 @@
+import { FlowValues } from './FlowValues';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, CodeXml, ListTree, Maximize, Minimize, Minus, Pause, Play, Plus, RotateCcw, Settings2, Variable } from 'lucide-react';
 import { rp } from '../js/views/basic.js';
@@ -32,13 +33,15 @@ function useCue(host: React.RefObject<HTMLElement | null>, beat: Beat | undefine
   }, [host, beat, moving, speed]);
 }
 
-function ArrayScene({ replay, step, beat, moving, speed, scene = replay.watch.scene }: { replay: Replay; step: Step; beat?: Beat; moving: boolean; speed: number; scene?: Scene }) {
+function ArrayScene({ replay, step, stepIndex, beat, moving, speed, scene = replay.watch.scene }: { replay: Replay; step: Step; beat?: Beat; moving: boolean; speed: number; stepIndex: number; scene?: Scene }) {
   const values = step.H[scene.id!]?.v ?? [];
   const slots = useRef<HTMLDivElement>(null);
   const pointerPositions = useRef(new Map<string, number>());
   const [lo, hi, pivot] = searchState(step, scene);
   const reads = scene.id ? readIndices(step, scene.id) : [];
   const pointers = scene.kind === 'search' ? [] : arrayPointers(step, replay.watch.indexNames.get(scene.id!), values.length);
+  const cursor = replay.watch.auto?.cursors.get(stepIndex);
+  if (cursor && cursor.id === scene.id && !pointers.some(pointer => pointer.name === cursor.name)) pointers.push(cursor);
   const target = scene.target ? scopeValue(step, scene.target) : undefined;
   const [min, max] = useMemo(() => {
     let min = 0, max = 1;
@@ -93,7 +96,7 @@ function ArrayScene({ replay, step, beat, moving, speed, scene = replay.watch.sc
     return () => animations.forEach(animation => animation.cancel());
   }, [beat, moving, speed]);
 
-  if (!values.length) return <p className="scene-empty">Waiting for {scene.name}.</p>;
+  if (!values.length) return <p className="scene-empty">{step.H[scene.id!] ? scene.name + ' is empty.' : 'Waiting for ' + scene.name + '.'}</p>;
   const span = max - min;
   const scale = span === Infinity ? .5 : 1;
   const scaledSpan = max * scale - min * scale;
@@ -421,6 +424,16 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
   for (const [name, value] of picked) {
     if (value && typeof value === 'object' && value.r) selected.set(String(value.r), name);
   }
+  const companion = selection === null && replay?.watch.auto?.companion;
+  let pair: Scene | undefined;
+  if (companion && step?.H[companion]) {
+    const name = Object.entries({ ...step.F[0].v, ...step.F.at(-1)?.v }).find(([, value]) =>
+      value && typeof value === 'object' && String(value.r) === companion)?.[0];
+    const item = step.H[companion];
+    if (name && scene?.kind === 'array' && ['l', 't'].includes(item.k) && item.v.every(isAtom) && !pinned.has(companion)) {
+      pair = { kind: 'array', id: companion, name };
+    } else if (name) selected.set(companion, name);
+  }
   if (full) for (const [id, name] of pinned) if (selection !== null || id !== scene?.id) selected.set(id, name);
   const processed = scene?.kind === 'graph' ? scene.queue
     ? beats.slice(0, position + 1).filter(event => event.kind === 'dequeue').map(event => event.node)
@@ -529,11 +542,21 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
         </div>
         {showingTree ? <CallTreePanel id="watch-view" replay={replay} index={index} motion={motion} speed={speed} fit={fitTree} onFit={setFitTree} beat={beat} /> :
         <div className="scene-stack" id="watch-view-visuals-panel" role="tabpanel" aria-labelledby="watch-view-visuals">
+          {selection === null && replay?.watch.auto && <FlowValues replay={replay} index={index} />}
           {selection !== null ? scalars.length && step ? <dl className="selected-values">{scalars.map(([name, value]) =>
             <div key={name}><dt>{name}</dt><dd><code>{rp(step.H, value)}</code></dd></div>)}</dl> : !selected.size &&
               <p className="scene-empty">{selection.length ? 'Selected values appear when your code creates them.' : 'Choose variables in Playback options.'}</p> :
             !replay || !scene || !sceneStep ? <p className="scene-empty">Run Python code to start playback.</p> :
-            scene.kind === 'array' || scene.kind === 'search' ? <ArrayScene replay={replay} step={sceneStep} beat={beat} moving={motion} speed={speed} /> :
+            replay.watch.auto && scene.kind === 'value' && !scene.id ?
+              <p className="scene-empty flow-wait">{step?.error ?? 'Step forward to see values change.'}</p> :
+            pair && step ? <div className="flow-arrays">
+              {[pair, scene].map(row => <section key={row.id} aria-label={row.name}>
+                <h3>{row.name}</h3>
+                <ArrayScene replay={replay} stepIndex={index} step={step} scene={row}
+                  beat={row === scene ? beat : undefined} moving={motion} speed={speed} />
+              </section>)}
+            </div> :
+            scene.kind === 'array' || scene.kind === 'search' ? <ArrayScene replay={replay} stepIndex={index} step={sceneStep} beat={beat} moving={motion} speed={speed} /> :
             scene.kind === 'queue' ? <QueueScene queue={sceneStep.H[scene.id!]?.v ?? []} beat={beat} step={sceneStep} moving={motion} speed={speed} /> :
             scene.kind === 'graph' ? <GraphScene scene={scene} step={sceneStep} current={step?.done ? undefined : replay.watch.currentNodes.get(index)}
               processed={processed} tracksVisits={replay.watch.graphVisits.length > 0}
@@ -560,7 +583,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
                 object.k === 'o' && object.c && object.v.some(entry => Array.isArray(entry) && ['next', 'left', 'right'].includes(entry[0])) ?
                   <LinkedScene scene={{ ...pinnedScene, kind: 'linked', nodeClass: object.c }} step={step} moving={motion} speed={speed} /> :
                 ['l', 't'].includes(object.k) && object.v.every(isAtom) ?
-                  <ArrayScene replay={replay} scene={pinnedScene} step={step} beat={scene?.id === id ? beat : undefined} moving={motion} speed={speed} /> :
+                  <ArrayScene replay={replay} stepIndex={index} scene={pinnedScene} step={step} beat={scene?.id === id ? beat : undefined} moving={motion} speed={speed} /> :
                   <ValueScene replay={replay} scene={pinnedScene} step={step} moving={motion} speed={speed} />}
             </section>;
           })}
@@ -622,7 +645,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
             {replay && <VisualPicker source={replay.source.code} selection={selection} onChange={onSelection} />}
             <label><input type="checkbox" checked={showStack} onChange={onStack} />Call stack</label>
             {!full && replay && !allSteps && <Prediction key={replay.id} replay={replay} index={index} onPause={onPause} onReveal={() => onMove(1)} />}
-            {replay && replay.source.key !== 'my-code' && <a className="button neutral compact" href={replay.source.key.startsWith('interview:') ? '#interview' : '#library'}
+            {replay && replay.source.key !== 'my-code' && <a className="button neutral compact" href={replay.source.key.startsWith('interview:') ? '/top-interview-150/' : '/'}
               onClick={event => { event.preventDefault(); if (full) leave(); (replay.source.key.startsWith('interview:') ? onInterview : onExamples)(); }}>
               {replay.source.key.startsWith('interview:') ? 'Back to study plan' : 'Back to examples'}</a>}
             <button type="button" className="button neutral compact" onClick={() => { if (full) leave(); onWrite(); }}><CodeXml />Custom code</button>

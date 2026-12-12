@@ -1,7 +1,7 @@
 const maxTraceLength = 24 * 1024 * 1024;
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const integer = value => Number.isSafeInteger(value) && value >= 0;
-const scalar = value => value === null || ['string', 'number', 'boolean'].includes(typeof value);
+const scalar = value => value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value);
 const strings = (value, limit) => Array.isArray(value) && value.length <= limit && value.every(item => typeof item === 'string');
 const optionalText = value => value === undefined || typeof value === 'string';
 
@@ -39,7 +39,7 @@ function snapshot(step) {
   )) return false;
   return step.F.every(frame =>
     record(frame) && typeof frame.n === 'string' && strings(frame.a, 256) && record(frame.v) &&
-    Object.keys(Object.setPrototypeOf(frame.v, null)).every(key => value(frame.v, key)));
+    Object.keys(frame.v).length <= 80 && Object.keys(Object.setPrototypeOf(frame.v, null)).every(key => value(frame.v, key)));
 }
 
 // Python counts code points. Map those to JS offsets once, then slice the

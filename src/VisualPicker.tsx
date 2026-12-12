@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import type { SyntaxNode, Tree } from '@lezer/common';
 
 export type VisualSelection = readonly string[] | null;
@@ -78,14 +79,15 @@ export function VisualPicker({ source, selection, onChange, dismissOnOutside = f
     event.currentTarget.open = false;
     event.currentTarget.querySelector('summary')?.focus();
   }}>
-    <summary>Choose what to visualize <span>{selection === null ? 'Automatic' : selection.length + ' selected'}</span></summary>
+    <summary aria-label="Choose what to visualize" title="Choose what to visualize" data-manual={selection !== null}>
+      <SlidersHorizontal size={16} aria-hidden="true" /><span className="picker-label">Choose what to visualize</span> <span>{selection === null ? 'Automatic' : selection.length + ' selected'}</span></summary>
     {open && <div className="visual-picker-content">
       <label><input type="checkbox" checked={selection === null} onChange={event => onChange(event.target.checked ? null : [])} />Choose automatically</label>
       <div className="visual-picker-names" role="group" aria-label="Variables in your code">
         {options.length === 0 && <p className="visual-picker-empty">Variables appear here as you define them.</p>}
         {options.map(name => <label key={name}>
           <input type="checkbox" checked={selection?.includes(name) ?? false} onChange={event => onChange(event.target.checked
-            ? [...(selection ?? []), name] : (selection ?? []).filter(item => item !== name))} /><code>{name}</code>
+            ? [...(selection ?? []), name] : selection && selection.length > 1 ? selection.filter(item => item !== name) : null)} /><code>{name}</code>
         </label>)}
       </div>
       <form className="visual-picker-manual" onSubmit={event => {

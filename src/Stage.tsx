@@ -1,3 +1,4 @@
+import { FlowValues } from './FlowValues';
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { drawStage, resetStage } from '../js/views/stage.js';
@@ -118,6 +119,7 @@ export const Stage = memo(function Stage({ replay, index, focus, speed, motion, 
     } : undefined;
     const count = drawStage(target, step, step.F.at(-1), replay.steps[index - 1], lastViewed.current, {
       views: hideDuplicateTree || selection !== null ? { ...renderers, nodes: false, bits: false } : renderers,
+      auto: replay.watch.auto, cursor: replay.watch.auto?.cursors.get(index),
       focus, speed, roles: replay.roles, topics: replay.topics, nativeArrays, pinned: visiblePins, selectedOnly: selection !== null,
       relevance: replay.watch.relevance, indexNames: replay.watch.indexNames, scene, graphProgress, withSummary, showSupporting,
       omitNames: showDecision && model ? [model.names.path, ...model.names.input, ...model.names.results] : topicVisible ? topic?.variables : undefined,
@@ -155,6 +157,7 @@ export const Stage = memo(function Stage({ replay, index, focus, speed, motion, 
             onClick={() => controls.current?.restore(id)}>Show {label}</button>)}</div>
         </details>}
       </div>}
+      {selection === null && replay?.watch.auto && <FlowValues replay={replay} index={index} />}
       {step && scalars.length > 0 && <dl className="selected-values">{scalars.map(([name, value]) => <div key={name}><dt>{name}</dt><dd><code>{rp(step.H, value)}</code></dd></div>)}</dl>}
       <div id="stage" className="visual-stage void" ref={host} tabIndex={-1} aria-label="Visualizations" hidden={scalars.length > 0 && !visiblePins.size}
         data-selection={selection !== null ? selection.length ? 'waiting' : 'empty' : undefined}

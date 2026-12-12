@@ -22,9 +22,9 @@ export function WriteToolbar({ source, pending, onRun, onStop, onExitFullscreen,
       onClick={pending ? onStop : () => onRun('output')} title={pending ? 'Stop Python' : 'Ctrl or Cmd + Enter'}
       aria-keyshortcuts={pending ? undefined : 'Control+Enter Meta+Enter'}>{pending ? <><Square />Stop</> : <><Play />Run code</>}</button>
     <div className="write-destinations" role="group" aria-label="Visualize execution">
-      <button className="button neutral" type="button" disabled={disabled} aria-label="Visualize in full screen" title="Visualize in full screen" onClick={() => onRun('inspect-fullscreen')}><Maximize /><span className="sr-only">Visualize in full screen</span></button>
       <button className="button neutral" type="button" disabled={disabled} title="Step through each line with the code and variables side by side" onClick={() => onRun('inspect')}><ListTree />Visualize</button>
       <button className="button neutral" type="button" disabled={disabled} title="Follow a guided replay of the algorithm" onClick={() => onRun('watch')}><Activity />Watch</button>
+      <button className="button neutral" type="button" disabled={disabled} aria-label="Visualize in full screen" title="Visualize in full screen" onClick={() => onRun('inspect-fullscreen')}><Maximize /><span className="sr-only">Visualize in full screen</span></button>
     </div>
     <VisualPicker source={source} selection={selection} onChange={onSelection} dismissOnOutside />
     {onExitFullscreen && <button className="icon-button write-fullscreen-exit" type="button" aria-label="Exit full screen"

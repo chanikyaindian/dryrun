@@ -4,7 +4,7 @@ import { isHeap, kind, drawPoints, drawBits, drawNet, drawGrid, drawIv, heapTree
 const objs = new Map();
 
 export function drawStage(wrap, step, frame, previous, lastViewed, {
-  views, roles, topics, speed, focus, relevance, indexNames, scene, graphProgress, withSummary, showSupporting, nativeArrays, pinned, selectedOnly, omitNames = /** @type {string[]} */ ([]), omitReference = /** @type {string | number | undefined} */ (undefined),
+  views, roles, topics, auto, cursor, speed, focus, relevance, indexNames, scene, graphProgress, withSummary, showSupporting, nativeArrays, pinned, selectedOnly, omitNames = /** @type {string[]} */ ([]), omitReference = /** @type {string | number | undefined} */ (undefined),
 }) {
   const frames = step.F.length > 1 ? [step.F[0], frame] : [frame];
   const refs = new Map();
@@ -13,6 +13,7 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
     if (!refs.get(id).includes(name)) refs.get(id).push(name);
   };
   frames.forEach(f => Object.entries(f.v).forEach(([name, value]) => {
+    if (auto && !selectedOnly && name === '_' && name !== focus) return;
     if (value?.r && !selectedOnly) add(value.r, name);
     else if (!selectedOnly && typeof value === 'string' && value.length > 1 && value.length <= 80 && name === focus) {
       const id = 's:' + name;
@@ -36,31 +37,32 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
   const candidates = [...refs].map(([id, names]) => {
     const heap = step.H[id];
     const heapName = names.find(name => isHeap(name, roles));
-    const type = heap.k === 'o' ? 'card' : kind(heap, step, heapName || names[0], roles, topics);
+    const shapeName = scene.kind === 'graph' && String(id) === scene.id ? 'graph' : heapName || names[0];
+    const type = heap.k === 'o' ? 'card' : kind(heap, step, shapeName, roles, topics);
     const heapTreeEnabled = type === 'list' && views.heap && heap.v.length > 0 && Boolean(heapName);
     const linked = heap.k === 'o' && (isNode(heap) || heap.v.some(([, value]) => {
       const child = step.H[value?.r];
       return child?.k === 'o' || child?.v.some(item => step.H[(Array.isArray(item) ? item[1] : item)?.r]?.k === 'o');
     }));
     const score = relevance.get(String(id)) ?? 0;
-    const primary = String(id) === scene.id || (scene.kind === 'graph' && names.includes(scene.queue));
+    const primary = String(id) === scene.id || String(id) === auto?.companion || (scene.kind === 'graph' && names.includes(scene.queue));
     const pinnedHere = pinned.has(String(id));
     const pinnedNode = pinnedHere && heap.k === 'o' && isNode(heap);
-    const priority = pinnedHere || names.includes(focus) ? 5 : String(id) === scene.id || nativeArrays.has(String(id)) || (type === 'net' && score) ? 3 :
+    const priority = pinnedHere || names.includes(focus) ? 5 : String(id) === scene.id || nativeArrays.has(String(id)) || (type === 'net' && score && !auto) ? 3 :
       primary ? 2 : score ? 1 + score / (1 + score) : 0;
-    return { id, names, heap, type, priority, pinnedHere, pinnedNode, visible: (pinnedHere || views[type]) && !(linked && views.nodes && !pinnedHere), heapTreeEnabled };
+    return { id, names, heap, type, shapeName, priority, pinnedHere, pinnedNode, visible: (pinnedHere || views[type]) && !(linked && views.nodes && !pinnedHere), heapTreeEnabled };
   }).filter(object => !object.pinnedNode && (object.pinnedHere || (object.id !== omitReference && !object.names.every(name => omitNames.includes(name)) && (object.visible || object.heapTreeEnabled))))
     .sort((a, b) => b.priority - a.priority);
   const relevant = candidates.filter(candidate => candidate.priority > 0);
-  const ranked = relevant.length || withSummary || relevance.size ? relevant : candidates.slice(0, 1);
+  const ranked = auto ? candidates : relevant.length || withSummary || relevance.size ? relevant : candidates.slice(0, 1);
   const primaryCount = ranked.filter(candidate => candidate.priority >= 2).length;
-  const featuredCount = primaryCount || (withSummary ? 0 : 1);
+  const featuredCount = primaryCount || (withSummary || auto && !relevant.length ? 0 : 1);
   const objects = ranked.slice(0, showSupporting ? Math.max(8, featuredCount) : featuredCount);
 
   const asInteger = value => Number.isSafeInteger(value) ? BigInt(value) :
     /^-?\d+$/.test(value?.p ?? '') ? BigInt(value.p) : undefined;
   const bitVariables = views.bits ? Object.entries(frame.v).filter(([name, value]) =>
-    /mask|flags|^bits$|^bitset$/i.test(name) && asInteger(value) !== undefined).slice(0, 4) : [];
+    (!auto || auto.bits.has(name) || name === focus) && /^(?:(?:[a-z]+_)?(?:mask|flags|bits|bitset)|bitmask)$/i.test(name) && asInteger(value) !== undefined).slice(0, 4) : [];
   const ids = new Set([...objects.map(object => object.id), ...bitVariables.map(([name]) => 'bits:' + name)]);
   for (const [id, element] of objs) {
     if (ids.has(id)) continue;
@@ -79,15 +81,21 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
     }
     return element;
   };
-  for (const { id, names, heap, type, priority, heapTreeEnabled } of objects) {
+  for (const { id, names, heap, type, shapeName, priority, heapTreeEnabled } of objects) {
     const element = container(id);
+    // A list can become a matrix (or a card) while it is being built.
+    if (element.dataset.shape !== type) {
+      element.replaceChildren();
+      element._row = element._sig = element._tr = null;
+      element.dataset.shape = type;
+    }
     element.dataset.vizPriority = priority;
     element.classList.toggle('focused-card', names.includes(focus));
     element.toggleAttribute('data-zoomable', type === 'net');
     const label = names.join(', ');
     if (type === 'grid') drawGrid(element, label, heap, step, lastViewed, frame.v);
     else if (type === 'iv') drawIv(element, label, heap, step, frame.v);
-    else if (type === 'net') drawNet(element, label, heap, step, frames, String(id) === scene.id ? graphProgress : undefined);
+    else if (type === 'net') drawNet(element, label, heap, step, frames, String(id) === scene.id ? graphProgress : undefined, shapeName);
     else if (type === 'points') drawPoints(element, label, heap, step);
     else if (type === 'list') {
       const row = nativeArrays.get(String(id));
@@ -96,6 +104,9 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
         : []) : pointers.filter(([name, value]) => indexNames.get(String(id))?.has(name) && value >= -heap.v.length && value < heap.v.length)
           .map(([name, value]) => [name, value < 0 ? value + heap.v.length : value]);
       const pickedPointers = row?.pointers ? row.pointers.map(({ name, index }) => [name, index]) : searchPointers;
+      if (cursor?.id === String(id) && cursor.index < heap.v.length && !pickedPointers.some(([name]) => name === cursor.name)) {
+        pickedPointers.push([cursor.name, cursor.index]);
+      }
       drawList(element, label, heap, pickedPointers, id, step, row, objects.length === 1 && !heapTreeEnabled && !withSummary);
       element._row.hidden = !views.list && !pinned.has(String(id));
       if (heapTreeEnabled) heapTree(element, heap.v, names.some(name => /seg/.test(name)) ? 1 : 0, searchPointers, step.H);

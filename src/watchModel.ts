@@ -1,6 +1,7 @@
 import { buildCallForest, kind, netOf } from '../js/views/structures.js';
 import { rp } from '../js/views/basic.js';
-import type { DocumentSource, Step, Value } from './workspace';
+import { analyzeFlow, automaticFacts, type AutoVisuals } from './autoVisuals';
+import type { DocumentSource, Step, Trace, Value } from './workspace';
 import { interviewTrace } from './interviewTrace';
 import { traceBacktracking, type Backtracking, type Decision } from './backtracking';
 import { traceTopic, type Topic, type TopicEvent } from './topicModel';
@@ -25,7 +26,7 @@ export type Beat = {
   link?: { from: string; field: string; to?: string };
 };
 export type CallNode = { id: number; p?: number; k: number[]; born: number; end: number; lab: string; rv?: string };
-export type WatchModel = { scene: Scene; beats: Beat[]; currentNodes: Map<number, Atom>; sceneSteps: number[]; calls: CallNode[];
+export type WatchModel = { auto?: AutoVisuals; scene: Scene; beats: Beat[]; currentNodes: Map<number, Atom>; sceneSteps: number[]; calls: CallNode[];
   graphVisits: { index: number; node: Atom }[]; graphComponents: { index: number; nodes: Atom[] }[];
   relevance: Map<string, number>; indexNames: Map<string, Set<string>>; backtracking?: Backtracking; callPaths?: Map<number, string>; topic?: Topic };
 type Candidate = { id: string; name: string; reads: number; writes: number; pairs: number; swaps: number; size: number; flat: boolean; grid: boolean; deque: boolean; network?: Network };
@@ -133,14 +134,15 @@ export function arrayPointers(step: Step, names: ReadonlySet<string> | undefined
   });
 }
 
-export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: string; s: number; lab?: string; rv?: string }[]): WatchModel {
+export function makeWatch(document: DocumentSource, steps: Trace, calls: { t: string; s: number; lab?: string; rv?: string }[]): WatchModel {
   const source = document.code;
+  const auto = document.key === 'my-code' ? analyzeFlow(steps) : undefined;
   const lines = source.split('\n');
   const subscript = new RegExp('(' + identifier + ')\\s*\\[([^\\[\\]\\n]+)\\]', 'gu');
   const indexToken = new RegExp(identifier, 'gu');
-  const indexedLines = lines.map(line => [...line.matchAll(subscript)].map(([, collection, expression]) =>
+  const indexedLines = auto ? [] : lines.map(line => [...line.matchAll(subscript)].map(([, collection, expression]) =>
     ({ collection, indices: expression.match(indexToken) ?? [] })));
-  const indexNames = new Map<string, Set<string>>();
+  const indexNames = auto?.indices ?? new Map<string, Set<string>>();
   const bounds = lines.flatMap(line => {
     const match = midpoint.exec(line);
     return match ? [[match[2], match[3], match[1]] as [string, string, string]] : [];
@@ -170,6 +172,7 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
         candidate.size = Math.max(candidate.size, item.v.length);
         candidate.flat ||= sequence(item) && item.v.length > 0;
         if (!candidate.flat) candidate.grid ||= Boolean(matrixRows(item, step));
+        if (auto && candidate.name === '_' && name !== '_') candidate.name = name;
         if (graphNames.has(name) && (!candidate.network?.E.length || candidate.network.N.length < item.v.length)) {
           const network = netOf(item, step, 'graph') as Network | null;
           if (network && network.N.length && network.N.length <= 36) {
@@ -200,7 +203,11 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
       if (!id || !candidates.has(id)) continue;
       let names = indexNames.get(id);
       if (!names) indexNames.set(id, names = new Set());
-      for (const name of indices) if (Number.isInteger(scopeValue(previous, name))) names.add(name);
+      for (const name of indices) {
+        const value = scopeValue(previous, name);
+        if (!Number.isInteger(value)) continue;
+        names.add(name);
+      }
     }
     const visited = new Set<string>();
     for (const read of step.rd ?? []) {
@@ -234,10 +241,20 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
     }
   });
 
-  const choices = [...candidates.values()];
+  const choices = [...candidates.values()].filter(item => !auto || item.name !== '_');
+  // Prefer structures the program actually consumes, mutates or returns.
+  // A large unused literal should never win on size alone.
+  const rank = (item: Candidate) => {
+    if (!auto) return evidence(item);
+    const nested = auto.nested.has(item.id) && !auto.results.has(item.id);
+    const activity = Math.min(12, item.reads + item.writes * 3);
+    const usage = Number(auto.used.has(item.id)) * 2 + Number(auto.iterated.has(item.id)) * 6;
+    return (activity + usage + Number(auto.results.has(item.id)) * 10) / (nested ? 8 : 1);
+  };
+  const ranked = [...choices].sort((a, b) => rank(b) - rank(a) || byRelevance(a, b));
   const queueId = [...queueVotes].sort((a, b) => b[1] - a[1])[0]?.[0];
   const queue = queueId ? candidates.get(queueId) : undefined;
-  const deque = choices.filter(candidate => candidate.deque).sort(byRelevance)[0];
+  const deque = ranked.find(item => item.deque && (!auto || item.writes || item.reads || auto.results.has(item.id)));
   const graph = choices.filter(candidate => candidate.network)
     .sort((a, b) => (traversalVotes.get(b.id) ?? 0) - (traversalVotes.get(a.id) ?? 0))[0];
   const sort = choices.filter(candidate => candidate.swaps || candidate.pairs >= 2)
@@ -259,10 +276,17 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
   }
   const array = arrays.find(candidate => searchById.has(candidate.id));
   const search = array && searchById.get(array.id);
-  const generic = choices.filter(candidate => candidate.size).sort(byRelevance)[0];
+  const scalarWork = auto && [...auto.scalars.values()].some(facts => facts.some(fact => fact.result || fact.changes));
+  const generic = ranked.find(item => auto ? rank(item) > 0 || !scalarWork && !auto.text.size && !steps.at(-1)?.out : item.size);
+  if (auto && generic) {
+    const input = auto.inputs.get(generic.id);
+    const companion = ranked.find(item => item.id === input) ?? ranked.find(item => item !== generic && !auto.nested.has(item.id) &&
+      (auto.results.has(item.id) || auto.iterated.has(item.id) || item.reads && generic.writes));
+    auto.companion = companion?.id;
+  }
   const firstMatrix = generic?.grid ? steps.find(step => matrixRows(step.H[generic.id], step)) : undefined;
   const shape = generic && firstMatrix ? kind(firstMatrix.H[generic.id], firstMatrix, generic.name, new Set(), new Set()) : undefined;
-  const relevance = new Map(choices.filter(evidence).map(candidate => [candidate.id, evidence(candidate)]));
+  const relevance = new Map(choices.filter(rank).map(candidate => [candidate.id, rank(candidate)]));
   const linked = [...linkedClasses].sort((a, b) => b[1].count - a[1].count)[0];
   const lesson = interviewTrace(document, steps);
   const tracedBacktracking = recursive ? traceBacktracking(lines, steps) : undefined;
@@ -282,6 +306,14 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
     : generic ? { kind: generic.flat ? 'array' : generic.grid ? 'grid' : 'value', id: generic.id, name: generic.name, fallback: true, shape: shape === 'points' || shape === 'iv' ? shape : undefined }
     : { kind: 'value', name: 'Execution' };
 
+  if (auto && !scene.fallback) auto.companion = undefined;
+  // Keep setup accessible on the timeline, but open on something visible.
+  if (auto && (scene.fallback || scene.kind === 'value')) {
+    const start = steps.findIndex(step => step.error || step.exc || step.out ||
+      (auto.companion && step.H[auto.companion]) ||
+      (scene.id ? step.H[scene.id] : automaticFacts(auto, step, false).length));
+    if (start >= 0) auto.start = start;
+  }
   const callForest: CallNode[] = buildCallForest(calls);
   const returnLabels = new Map<string, string>();
   for (const node of callForest) if (node.rv) {
@@ -309,6 +341,8 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
     if (after || !scene.id) lastScene = index;
     sceneSteps.push(lastScene);
     const cells = scene.id ? readIndices(step, scene.id) : [];
+    const cursor = auto?.cursors.get(index);
+    if (cursor?.entered && cursor.id === scene.id && !cells.length) cells.push(cursor.index);
     const changed = sequence(before) && sequence(after) ? writes(before, after) : [];
     let action: Omit<Beat, 'index'> | undefined;
     if (scene.kind === 'linked') {
@@ -441,7 +475,9 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
         action = { kind: 'swap', cells: changed, label: 'Swap ' + changed.map(i => String(before.v[i])).join(' and ') + '.' };
       } else if (changed.length) {
         const [i] = changed;
-        action = { kind: 'write', cells: changed, label: changed.length === 1 && i < after.v.length ? 'Set index ' + i + ' to ' + rp(step.H, after.v[i]) + '.' :
+        const appended = auto && i === before.v.length && after.v.length === i + 1;
+        action = { kind: 'write', cells: changed, label: appended ? 'Append ' + rp(step.H, after.v[i]) + ' to ' + scene.name + ' at index ' + i + '.' :
+          changed.length === 1 && i < after.v.length ? 'Set index ' + i + ' to ' + rp(step.H, after.v[i]) + '.' :
           changed.length === 1 ? 'Remove the value at index ' + i + '.' : 'Update ' + changed.length + ' cells.' };
       } else if (cells.length === 2 && condition(previous) && compareSource.test(line)) {
         action = { kind: 'compare', cells, label: 'Compare ' + cells.map(i => String(after.v[i])).join(' and ') + '.' };
@@ -498,16 +534,23 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
     if (!action && previous && (scene.kind === 'value' || (scene.fallback && scene.kind !== 'grid')) && assignment.test(line)) {
       const frame = step.F.at(-1), old = previous.F.at(-1);
       if (frame && old && frame.n === old.n && step.F.length === previous.F.length) {
-        const edit = Object.entries(frame.v).find(([key, value]) => isAtom(value) && !Object.is(old.v[key], value));
+        const edit = Object.entries(frame.v).find(([key, value]) => (key !== '_' || !auto) && isAtom(value) && !Object.is(old.v[key], value));
         if (edit) action = { kind: 'write', label: 'Set ' + edit[0] + ' to ' + rp(step.H, edit[1]) + '.' };
       }
+    }
+    if (cursor?.entered && !action && cursor.id.startsWith('s:') && (scene.fallback || scene.kind === 'value')) {
+      action = { kind: 'probe', label: 'Read ' + cursor.id.slice(2) + ' at index ' + cursor.index + '.' };
+    }
+    if (auto && scene.fallback && cursor?.entered && !action && cursor.id === auto.companion) {
+      const input = candidates.get(cursor.id);
+      if (input) action = { kind: 'probe', label: 'Read ' + input.name + ' at index ' + cursor.index + '.' };
     }
     if (topic) {
       const cue = topic.events.get(index);
       if (cue) action = { kind: 'topic', label: cue.label, topic: cue };
       else if (!started && index === (firstTopicEvent ?? 0) - 1) action = { kind: 'start', label: 'Ready for the first decision.' };
     }
-    if (!started && (after || action || (scene.kind === 'value' && !scene.id && index === 0))) {
+    if (!started && (after || action || (scene.kind === 'value' && !scene.id && !auto && index === 0))) {
       started = true;
       if (!action) action = { kind: 'start', label: scene.id ? 'Start with ' + scene.name + '.' : 'Ready to play.' };
     }
@@ -524,7 +567,7 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
   if (!beats.length) beats.push({ index: 0, kind: 'start', label: 'Ready to play.' });
   const last = steps.length - 1;
   if (last > beats.at(-1)!.index) beats.push({ index: last, kind: 'finish', label: 'Execution complete.' });
-  return { scene, beats, currentNodes, sceneSteps, relevance, indexNames, calls: callForest, graphVisits, graphComponents, backtracking, callPaths: tracedBacktracking?.pathAtCall, topic };
+  return { auto, scene, beats, currentNodes, sceneSteps, relevance, indexNames, calls: callForest, graphVisits, graphComponents, backtracking, callPaths: tracedBacktracking?.pathAtCall, topic };
 }
 
 export { beatPosition } from './beatPosition';

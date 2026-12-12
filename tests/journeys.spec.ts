@@ -4,11 +4,13 @@ import { openWatchOptions } from './watch-helpers';
 
 const runActions = (page: Page) => page.getByRole('complementary', { name: 'Run your Python' });
 
-test('the homepage prepares one sandbox for the first custom run', async ({ page }) => {
+test('the homepage prepares one sandbox on intent for the first custom run', async ({ page }) => {
   await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'See your code run.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Learn DSA with Python.' })).toBeVisible();
   const runner = page.locator('iframe[title="Isolated Python runtime"]');
+  await expect(runner).toHaveCount(0);
+  await page.getByRole('button', { name: 'Custom code', exact: true }).hover();
   await expect(runner).toHaveCount(1);
   const prepared = await runner.elementHandle();
   await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Custom code' }).click();
@@ -60,7 +62,7 @@ test('library keyboard search opens one match and preserves the chosen layout', 
   await expect(search).toHaveValue('');
   await search.fill('binary search tree');
   await search.press('Enter');
-  await expect(page).toHaveURL(/#write\?example=Binary%20search%20tree$/);
+  await expect(page).toHaveURL(/\/examples\/binary-search-tree\/$/);
   await page.goBack();
   await expect(search).toHaveValue('binary search tree');
 });
@@ -68,17 +70,17 @@ test('library keyboard search opens one match and preserves the chosen layout', 
 test('the example catalog filters by topic and browser Back restores the search', async ({ page }) => {
   await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'See your code run.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Learn DSA with Python.' })).toBeVisible();
   await page.getByRole('button', { name: 'Graphs and trees', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Filter examples' }).fill('queue');
   await expect(page.locator('.catalog-card')).toHaveCount(1);
-  await page.getByRole('button', { name: 'BFS with queue', exact: true }).click();
-  await expect(page).toHaveURL(/#write\?example=BFS%20with%20queue$/);
+  await page.getByRole('link', { name: 'BFS with queue', exact: true }).click();
+  await expect(page).toHaveURL(/\/examples\/bfs-with-queue\/$/);
   await expect(page.getByRole('heading', { name: 'BFS with queue', exact: true })).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Watch event' })).toBeHidden();
   await expect(page.getByLabel('Python code', { exact: true })).toContainText('deque');
   await runActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
-  await expect(page).toHaveURL(/#watch\?example=BFS%20with%20queue$/);
+  await expect(page).toHaveURL(/\/examples\/bfs-with-queue\/#watch$/);
   await expect(page.getByRole('img', { name: 'Graph and active traversal' })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'BFS with queue', exact: true })).toBeVisible();
@@ -91,7 +93,7 @@ test('the example catalog filters by topic and browser Back restores the search'
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.locator('.catalog-card')).toHaveCount(18);
   await page.getByRole('searchbox', { name: 'Filter examples' }).fill('permutation');
-  await page.getByRole('button', { name: 'Permutations', exact: true }).click();
+  await page.getByRole('link', { name: 'Permutations', exact: true }).click();
   await runActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Permutations', exact: true })).toBeVisible();
   await expect(page.locator('[data-scene="backtracking"]')).toBeVisible();
@@ -121,24 +123,25 @@ test('Custom code shows output and orders its run actions and protects the draft
   await page.goto('/#write');
   const editor = page.getByLabel('Python code', { exact: true });
   const actions = page.getByRole('complementary', { name: 'Run your Python' });
-  await expect(actions.getByRole('button')).toHaveText(['Run code', 'Visualize in full screen', 'Visualize', 'Watch']);
-  for (const action of await actions.getByRole('button').all()) await expect(action).toBeDisabled();
+  const commands = actions.locator('.write-toolbar button');
+  await expect(commands).toHaveText(['Run code', 'Visualize', 'Watch', 'Visualize in full screen']);
+  for (const action of await commands.all()) await expect(action).toBeDisabled();
   await expect(page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button')).toHaveText(['Examples', 'Custom code']);
   await editor.fill('print("draft")');
   await expect(actions.getByRole('button', { name: 'Visualize', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Examples', exact: true }).click();
   await page.getByRole('button', { name: 'Open Bubble sort code' }).click();
-  await expect(page).toHaveURL(/#write\?example=Bubble%20sort$/);
+  await expect(page).toHaveURL(/\/examples\/bubble-sort\/$/);
   await expect(editor).toContainText('arr = [5, 2, 9, 1, 6]');
   await actions.getByRole('button', { name: 'Run code', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Output', exact: true })).toContainText('[1, 2, 5, 6, 9]');
-  await expect(page).toHaveURL(/#write\?example=Bubble%20sort$/);
+  await expect(page).toHaveURL(/\/examples\/bubble-sort\/$/);
   await runActions(page).getByRole('button', { name: 'Visualize', exact: true }).click();
   const edit = page.getByRole('button', { name: 'Edit a copy' });
   await edit.click();
   await expect(page.getByRole('dialog', { name: 'Replace your draft?' })).toBeVisible();
   await page.getByRole('button', { name: 'Keep draft' }).click();
-  await expect(page).toHaveURL(/#inspect\?example=Bubble%20sort$/);
+  await expect(page).toHaveURL(/\/examples\/bubble-sort\/#inspect$/);
   await edit.click();
   await page.getByRole('button', { name: 'Replace draft' }).click();
   await expect(editor).toContainText('arr = [5, 2, 9, 1, 6]');
@@ -157,7 +160,7 @@ test('compact Watch opens the matching window in Visualize and keeps the return 
   await page.setViewportSize({ width: 680, height: 760 });
   await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/');
-  await page.getByRole('button', { name: 'Sliding window', exact: true }).click();
+  await page.getByRole('link', { name: 'Sliding window', exact: true }).click();
   await runActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
   await page.getByRole('button', { name: 'Next event' }).click();
   const canvas = page.locator('.watch-canvas');

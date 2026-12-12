@@ -8,7 +8,7 @@ import { interviewLessons } from '../js/interview-lessons.js';
 test('Top Interview 150 has a walkthrough for every problem and filters the official list', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Top Interview 150', exact: true }).click();
-  await expect(page).toHaveURL(/#interview$/);
+  await expect(page).toHaveURL(/\/top-interview-150\/$/);
   const rows = page.locator('.interview-row');
   await expect(rows).toHaveCount(150);
   await expect(rows.first().getByRole('link')).toHaveText('Merge Sorted Array');
@@ -58,7 +58,7 @@ test('the study plan keeps filters and restores the lesson button after Visualiz
   await expect(editor).toContainText(original.split('\n')[0]);
   await editor.fill(original + '\n# My notes');
   await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Custom code' }).click();
-  await expect(page).toHaveURL(/#write$/);
+  await expect(page).toHaveURL(/\/python-compiler\/$/);
   await expect(editor).not.toContainText('# My notes');
   await page.goBack();
   await expect(editor).toContainText('# My notes');
@@ -264,7 +264,7 @@ for (const start of [0, 25, 50, 75, 100, 125]) {
         await expect(page.locator('.output-block pre')).toHaveText(lessons[String(slug)].output, { useInnerText: true });
       }
       await page.getByRole('link', { name: 'Back to study plan' }).click();
-      await expect(page).toHaveURL(/#interview$/);
+      await expect(page).toHaveURL(/\/top-interview-150\/$/);
     }
   });
 }

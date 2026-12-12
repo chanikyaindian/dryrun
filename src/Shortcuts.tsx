@@ -4,6 +4,9 @@ import { useEffect, useRef } from 'react';
 const commands = [
   ['Search examples', '/'],
   ['Run Python in the editor', 'Ctrl / ⌘', 'Enter'],
+  ['Find or replace', 'Ctrl / ⌘', 'F'],
+  ['Go to line', 'Alt', 'G'],
+  ['Toggle comment', 'Ctrl / ⌘', '/'],
   ['Show code suggestions', 'Ctrl', 'Space'],
   ['Play or pause', 'Space'],
   ['Previous or next step', '←', '→'],

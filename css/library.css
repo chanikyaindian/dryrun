@@ -84,6 +84,7 @@ kbd { font: 12px var(--mono); border-radius: 5px; border: 1px solid var(--line);
 .catalog-count { color: var(--mu); font-size: 13px; margin: 0 0 8px; }
 .catalog-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
 .catalog-card {
+  text-decoration: none; color: var(--ink);
   --tone: #6946d9; --solid: #a991ff;
   --light: color-mix(in srgb, var(--solid) 29%, var(--surface));
   --stroke: color-mix(in srgb, var(--tone) 80%, var(--ink));
@@ -173,3 +174,7 @@ kbd { font: 12px var(--mono); border-radius: 5px; border: 1px solid var(--line);
   .catalog-heading h2 { font-size: 20px; }
   .catalog-switch button { width: 29px; }
 }
+
+.boot-page { max-width: 960px; padding: 24px; margin: auto; }
+.boot-page a { color: var(--accent); }
+.boot-page pre { background: var(--editor); color: #e5eaff; padding: 16px; overflow: auto; }

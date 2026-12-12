@@ -11,11 +11,19 @@ Use Node.js 22.12 or newer and install the frontend dependencies.
 
 Open the URL printed by Vite. Run `npm run build` for a static site in `dist/` and `npm run preview` to check that build locally. A development or production server serves the worker and Python tracer over HTTP.
 
+## Publishing
+
+The build targets the root of https://dryrun.maaya.tech. Publish the entire `dist/` directory, including the generated directories for the compiler, interview catalog and examples. Serve directory indexes and keep the separate sandbox headers in `render.yaml`. Use the included 404 page for missing files. Set the canonical origin in `src/pages.ts` if the domain changes and update the matching release test.
+
+Run `npm run check:launch` with Node.js and Python 3.11+ available to build the site and check the generated HTML, sitemap, social image, runner policy, navigation and replays. After publishing, verify the HTTPS headers, open a deep link directly, run a custom program and submit `https://dryrun.maaya.tech/sitemap.xml` in your verified search console.
+
 ## Using dryrun
 
 - **Examples** opens the library. Try **Watch demo**, or open an example to edit it. Press **/** to search, **Enter** to open a single match and **Esc** to clear the search. Returning to the library restores filters and scroll position during the session.
 - **Top Interview 150** lets you filter by topic or difficulty and bookmark problems. **Open** loads an editable solution. The problem title opens the original problem on LeetCode.
 - **Custom code** opens your local draft. **Run code** or **Ctrl+Enter** (**Cmd+Enter** on macOS) runs Python and shows console output. Type input when prompted. **Stop** cancels a run. Use **Watch last run** to return to a previous replay while keeping your edits.
+- **Editor tools** include Find and replace, line wrapping, copy and Python file download. Fold a block from the gutter or use Ctrl+Space for suggestions, including snippets for enumerate, range and two pointers.
+- **Automatic visualization** uses the recorded run to prioritize collections you read, change, print or return. It can pair an input with its result and track simple loops, including repeated values. Visualize opens on the first useful state for these runs. Drag back to step zero to inspect setup, or use **Choose what to visualize** to pick variables yourself.
 - **Watch** records a guided replay of comparisons, swaps, calls and other events. Use **Predict next** when available to make a prediction, then check the recorded outcome. Open the source line to inspect that moment in **Visualize**.
 - **Visualize** highlights the line responsible for the current step. Choose **Step explanation** to read what happened. **Variables** opens the inspector with values, call frames and output. Switching between Watch and Visualize keeps your position. Exit full screen with **Esc**.
 - Drag the desktop divider or focus it and use the arrow keys. On small screens, switch between **Code**, **Canvas** and **State**.
@@ -50,7 +58,7 @@ Vite dev and preview serve security headers. The Render Blueprint in `render.yam
 ## Tests
 
     python -B -m unittest discover -s py -v
-    node --test tests/replay.check.mjs
+    node --test tests/replay.check.mjs tests/custom-visuals.check.mjs
     npx playwright install chromium
     npm test
 

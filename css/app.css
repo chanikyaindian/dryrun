@@ -189,7 +189,7 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 15px; he
 .inspect-fullscreen .visualization-header { flex-wrap: wrap; }
 .inspect-fullscreen .stage-actions { flex-wrap: wrap; gap: 5px; }
 .visual-stage.void[data-selection="waiting"]::before { content: 'Selected values appear when your code creates them.'; }
-.visual-stage.void[data-selection="empty"]::before { content: 'Choose variables under View.'; }
+.visual-stage.void[data-selection="empty"]::before { content: 'Choose variables in the editor or switch to Automatic.'; }
 .playback-views { display: flex; flex-wrap: wrap; gap: 2px; }
 .playback-views button { background: transparent; color: var(--mu); border: 0; border-radius: var(--radius-control); padding: var(--space-1) var(--space-3); min-height: var(--control-compact); font-weight: 570; font-size: 13px; }
 .playback-views button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }

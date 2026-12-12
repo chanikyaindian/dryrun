@@ -1,14 +1,15 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import { EditorState, StateEffect, StateField } from '@codemirror/state';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Check, CodeXml, Copy, Download, Search, WrapText } from 'lucide-react';
+import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, drawSelection, highlightActiveLineGutter, keymap, lineNumbers, placeholder, type DecorationSet } from '@codemirror/view';
-import { HighlightStyle, indentOnInput, indentUnit, bracketMatching, syntaxHighlighting } from '@codemirror/language';
+import { foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, bracketMatching, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { searchKeymap } from '@codemirror/search';
+import { openSearchPanel, searchKeymap } from '@codemirror/search';
 import { python } from '@codemirror/lang-python';
 import { setDiagnostics, type Diagnostic } from '@codemirror/lint';
-import { currentLine, type Step } from './workspace';
+import { readStored, saveStored, currentLine, type Step } from './workspace';
 import { pythonCompletions } from './pythonCompletions';
 
 type Highlight = { line?: number; error: boolean };
@@ -46,6 +47,8 @@ const theme = EditorView.theme({
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: '#384d90', color: '#fff' },
   '.cm-completionDetail': { color: '#becafa', fontStyle: 'normal', fontSize: '11px' },
 }, { dark: true });
+const wrapping = new Compartment();
+const wrapKey = 'dryrun.editor.wrap';
 const syntax = HighlightStyle.define([
   { tag: [tags.keyword, tags.operatorKeyword], color: '#beb5ff' },
   { tag: [tags.number, tags.bool, tags.null], color: '#ffe0a1' },
@@ -56,7 +59,7 @@ const syntax = HighlightStyle.define([
 ]);
 
 type Props = {
-  source: string; readOnly: boolean; onChange: (value: string) => void; onRun: () => void;
+  title: string; source: string; readOnly: boolean; onChange: (value: string) => void; onRun: () => void;
   step?: Step; previous?: Step;
 };
 
@@ -64,6 +67,13 @@ export function PythonEditor(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const hasDiagnostics = useRef(false);
+  const [wrap, setWrap] = useState(() => readStored<boolean>(wrapKey, false) === true);
+  const [feedback, setFeedback] = useState('');
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(''), 1800);
+    return () => clearTimeout(timer);
+  }, [feedback]);
   const latest = useRef(props);
   latest.current = props;
 
@@ -80,6 +90,7 @@ export function PythonEditor(props: Props) {
           EditorState.tabSize.of(4), indentUnit.of('    '), EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly), placeholder('Paste or type Python code here…'),
           ...(readOnly ? [EditorView.lineWrapping] : [
+            foldGutter(), keymap.of(foldKeymap), wrapping.of(wrap ? EditorView.lineWrapping : []),
             highlightActiveLineGutter(), closeBrackets(),
             autocompletion({ maxRenderedOptions: 8, override: pythonCompletions }),
             keymap.of([...closeBracketsKeymap, { key: 'Tab', run: acceptCompletion }, indentWithTab]),
@@ -121,5 +132,37 @@ export function PythonEditor(props: Props) {
     }
   }, [props.step, props.previous]);
 
-  return <div className="python-editor" ref={host} />;
+  function toggleWrap() {
+    editor.current?.dispatch({ effects: wrapping.reconfigure(wrap ? [] : EditorView.lineWrapping) });
+    saveStored(wrapKey, !wrap);
+    setWrap(!wrap);
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(props.source); setFeedback('Copied'); }
+    catch { setFeedback('Copy failed'); }
+  }
+  function download() {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([props.source], { type: 'text/plain;charset=utf-8' }));
+    link.download = props.title === 'main.py' ? props.title : props.title.replace(/[^a-z0-9]+/gi, '_').toLowerCase() + '.py';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  return <>
+    {!props.readOnly && <div className="pane-header editor-heading">
+      <div className="pane-title"><CodeXml /><h2 tabIndex={-1} title={props.title}>{props.title}</h2></div>
+      <div className="editor-tools" role="group" aria-label="Editor tools">
+        <span className="editor-language">Python 3.13</span>
+        <button type="button" className="icon-button" title="Find and replace (Ctrl or Cmd + F)" aria-label="Find and replace"
+          onClick={() => { if (editor.current) openSearchPanel(editor.current); }}><Search /></button>
+        <button type="button" className="icon-button" title="Wrap long lines" aria-label="Wrap long lines" aria-pressed={wrap} onClick={toggleWrap}><WrapText /></button>
+        <button type="button" className="icon-button" title="Copy Python code" aria-label="Copy Python code" disabled={!props.source} onClick={copy}>
+          {feedback === 'Copied' ? <Check /> : <Copy />}</button>
+        <button type="button" className="icon-button" title="Download Python file" aria-label="Download Python file" disabled={!props.source} onClick={download}><Download /></button>
+        <span className="editor-feedback" role="status">{feedback}</span>
+      </div>
+    </div>}
+    <div className="python-editor" ref={host} />
+  </>;
 }

@@ -20,7 +20,7 @@ test('compact output preserves Unicode and rejects invalid offsets and oversized
 });
 
 test('all examples and interview lessons have playable traces and synchronized explanations', async () => {
-  const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
   try {
     const { createReplay } = await vite.ssrLoadModule('/src/createReplay.ts');
     const { interviewDocument } = await vite.ssrLoadModule('/src/InterviewCatalog.tsx');

@@ -78,7 +78,7 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
   return <main ref={page} className="library-page interview-page" hidden={!active} aria-labelledby="interview-title" tabIndex={-1}>
     <div className="interview-sheet">
       <header className="interview-heading">
-        <a className="interview-back" href="#" onClick={event => { event.preventDefault(); onBack(); }}><ArrowLeft size={15} />Examples</a>
+        <a className="interview-back" href="/" onClick={event => { event.preventDefault(); onBack(); }}><ArrowLeft size={15} />Examples</a>
         <h1 ref={heading} id="interview-title" tabIndex={-1}>Top Interview 150</h1>
         <p>Open a Python solution to edit, run, or replay it. Bookmark problems to revisit on this device.</p>
         <div className="interview-meta">

@@ -50,6 +50,9 @@ function memberOptions(context: CompletionContext, receiver: string): readonly C
 }
 
 const setupSnippets = completeFromList([
+  snippetCompletion('for ${i}, ${value} in enumerate(${values}):\n\t${pass}', { label: 'enumerate loop', type: 'text', detail: 'Index and value' }),
+  snippetCompletion('for ${i} in range(${n}):\n\t${pass}', { label: 'range loop', type: 'text', detail: 'Counted loop' }),
+  snippetCompletion('${left}, ${right} = 0, len(${nums}) - 1\nwhile ${left} < ${right}:\n\t${left} += 1\n\t${right} -= 1', { label: 'two pointers', type: 'text', detail: 'Inward scan' }),
   snippetCompletion('from collections import deque\n${queue} = deque([${start}])', { label: 'deque setup', type: 'text', detail: 'Queue' }),
   snippetCompletion('import heapq\n${heap} = list(${values})\nheapq.heapify(${heap})', { label: 'heap setup', type: 'text', detail: 'Min-heap' }),
   snippetCompletion('from collections import Counter\n${counts} = Counter(${values})', { label: 'counter setup', type: 'text', detail: 'Frequency map' }),

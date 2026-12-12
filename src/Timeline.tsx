@@ -23,6 +23,7 @@ export function Timeline({ playback, speed, onSpeed, onSeek, onStep, onPlay, com
     <div className="track">
       <div className="track-meta">
         <span className="step-count">{replay ? <><strong>{index}</strong><span> / {max}</span><span className="step-unit"> steps</span></> : 'No steps yet'}</span>
+        {replay?.steps[index]?.done && <span className="timeline-done">Complete</span>}
         {!!line && <span className="timeline-location">Line {line}</span>}
       </div>
       <div className="scrub-wrap">

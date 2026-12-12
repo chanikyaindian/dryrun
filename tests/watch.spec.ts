@@ -10,7 +10,7 @@ const inspect = (page: Page) => page.locator('header').getByRole('button', { nam
 async function openExample(page: Page, name: string) {
   await page.locator('header').getByRole('button', { name: name === 'My code' ? 'Custom code' : 'Examples', exact: true }).click();
   if (name !== 'My code') {
-    await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('link', { name, exact: true }).click();
     await page.getByRole('complementary', { name: 'Run your Python' }).getByRole('button', { name: 'Watch', exact: true }).click();
   }
 }
@@ -141,7 +141,8 @@ print(total)`);
   await expect(watchFull.getByRole('region', { name: 'Pinned lookup' })).toBeHidden();
   await watchFull.getByRole('button', { name: 'Exit fullscreen' }).click();
 
-  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Visualize in full screen', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Visualize', exact: true }).click();
+  await page.getByRole('button', { name: 'Visualize in full screen' }).click();
   const inspectFull = page.getByRole('dialog', { name: 'Visualize in full screen' });
   await expect(inspectFull.locator('#stage .row[data-bars]')).toBeVisible();
   await inspectFull.getByRole('button', { name: 'Show variables', exact: true }).click();
