@@ -1,4 +1,4 @@
-import { ArrowDown, Copy, ListTree, Maximize, Minimize, Play, Square, Terminal } from 'lucide-react';
+import { Activity, ArrowDown, Copy, ListTree, Maximize, Minimize, Play, Square, Terminal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { VisualPicker, type VisualSelection } from './VisualPicker';
 
@@ -10,7 +10,7 @@ type ToolbarProps = {
   selection: VisualSelection; onSelection: (selection: VisualSelection) => void;
 };
 type ConsoleProps = {
-  pending: boolean; pendingMessage: string; error: string; output?: string;
+  elapsed?: number; pending: boolean; pendingMessage: string; error: string; output?: string;
   terminalOutput: string;
   prompt: { limit: number; send: (line: string) => boolean } | null;
 };
@@ -22,9 +22,9 @@ export function WriteToolbar({ source, pending, onRun, onStop, onExitFullscreen,
       onClick={pending ? onStop : () => onRun('output')} title={pending ? 'Stop Python' : 'Ctrl or Cmd + Enter'}
       aria-keyshortcuts={pending ? undefined : 'Control+Enter Meta+Enter'}>{pending ? <><Square />Stop</> : <><Play />Run code</>}</button>
     <div className="write-destinations" role="group" aria-label="Visualize execution">
-      <button className="button neutral" type="button" disabled={disabled} onClick={() => onRun('inspect-fullscreen')}><Maximize />Visualize in full screen</button>
-      <button className="button neutral" type="button" disabled={disabled} onClick={() => onRun('inspect')}><ListTree />Visualize</button>
-      <button className="button neutral" type="button" disabled={disabled} onClick={() => onRun('watch')}><Play />Watch</button>
+      <button className="button neutral" type="button" disabled={disabled} aria-label="Visualize in full screen" title="Visualize in full screen" onClick={() => onRun('inspect-fullscreen')}><Maximize /><span className="sr-only">Visualize in full screen</span></button>
+      <button className="button neutral" type="button" disabled={disabled} title="Step through each line with the code and variables side by side" onClick={() => onRun('inspect')}><ListTree />Visualize</button>
+      <button className="button neutral" type="button" disabled={disabled} title="Follow a guided replay of the algorithm" onClick={() => onRun('watch')}><Activity />Watch</button>
     </div>
     <VisualPicker source={source} selection={selection} onChange={onSelection} dismissOnOutside />
     {onExitFullscreen && <button className="icon-button write-fullscreen-exit" type="button" aria-label="Exit full screen"
@@ -32,7 +32,7 @@ export function WriteToolbar({ source, pending, onRun, onStop, onExitFullscreen,
   </div>;
 }
 
-export function WriteConsole({ pending, pendingMessage, error, output, terminalOutput, prompt }: ConsoleProps) {
+export function WriteConsole({ elapsed, pending, pendingMessage, error, output, terminalOutput, prompt }: ConsoleProps) {
   const terminal = useRef<HTMLDivElement>(null);
   const stdin = useRef<HTMLInputElement>(null);
   const follow = useRef(true);
@@ -59,6 +59,7 @@ export function WriteConsole({ pending, pendingMessage, error, output, terminalO
     <div className="terminal-heading">
       <h2 id="write-output-heading"><Terminal aria-hidden="true" />Console</h2>
       <div className="terminal-tools">
+        {!pending && !error && elapsed !== undefined && <span className="elapsed" title="Total time, including startup and any input waits">{elapsed < 1000 ? elapsed + ' ms' : (elapsed / 1000).toFixed(2) + ' s'}</span>}
         <span className="console-status" role="status" data-pending={pending}>
           {copyStatus || (pending ? pendingMessage : error ? error === 'Run stopped.' ? 'Stopped' : 'Error' : output !== undefined ? 'Finished' : 'Ready')}
         </span>
@@ -75,10 +76,13 @@ export function WriteConsole({ pending, pendingMessage, error, output, terminalO
     }}>
       <div className={transcript || error ? 'terminal-transcript' : 'terminal-empty'} role="log">
         {transcript && <pre>{transcript}</pre>}
+        {pending && !transcript && !prompt && <p className="console-progress">{pendingMessage}</p>}
         {!pending && error && <p className="write-output-error">{error}</p>}
         {!error && !transcript && !pending && <>
           <Terminal aria-hidden="true" />
-          <p>{output === '' ? 'Your code printed nothing.' : 'Run code to see output here.'}</p>
+          {output === '' ? <><strong>Your code printed nothing.</strong><p>Use print() to display a value, or choose Visualize to inspect variables.</p></> :
+            <><strong>Run code to see output here.</strong>
+              <p>Choose Visualize to step through each line, or Watch for a guided replay.</p></>}
         </>}
       </div>
     </div>
@@ -96,7 +100,7 @@ export function WriteConsole({ pending, pendingMessage, error, output, terminalO
     }}>
       <label className="sr-only" htmlFor="terminal-stdin">Terminal input</label>
       <span aria-hidden="true">›</span>
-      <input id="terminal-stdin" ref={stdin} autoComplete="off" spellCheck={false} maxLength={prompt.limit} />
+      <input id="terminal-stdin" ref={stdin} placeholder="Type a value and press Enter" autoComplete="off" spellCheck={false} maxLength={prompt.limit} />
       <button className="button compact neutral" type="submit">Send</button>
     </form>}
   </section>;

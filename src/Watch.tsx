@@ -310,7 +310,7 @@ function LinkedScene({ scene, step, beat, moving, speed, pointers, changes }: {
     <svg className="linked-plot" width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Node links">
       <defs><marker id="linked-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7Z" fill="var(--watch-accent)" /></marker></defs>
       {guide && origin && <g className="linked-guide"><line x1={origin[0]} y1={origin[1] + 18} x2={guide.x} y2={guide.y - 12} />
-        <text x={guide.x} y={guide.y} textAnchor="middle">{side} Â· empty</text></g>}
+        <text x={guide.x} y={guide.y} textAnchor="middle">{side} · empty</text></g>}
       {shown.flatMap(node => node.links.flatMap(link => {
         const end = positions.get(link.to);
         if (!end) return [];
@@ -337,7 +337,7 @@ function LinkedScene({ scene, step, beat, moving, speed, pointers, changes }: {
         const active = Boolean(names || changes?.[node.id] || beat?.link?.from === node.id);
         return <g key={node.id} transform={`translate(${x} ${y})`} className="linked-node" data-active={active} data-cue={active ? '' : undefined}>
           <title>{node.label}</title><rect x="-31" y="-18" width="62" height="36" rx="6" />
-          <text textAnchor="middle" dy=".35em">{node.label.length > 7 ? node.label.slice(0, 6) + 'â€¦' : node.label}</text>
+          <text textAnchor="middle" dy=".35em">{node.label.length > 7 ? node.label.slice(0, 6) + '…' : node.label}</text>
           {names && <text className="linked-pointer" textAnchor="middle" y={tree ? -26 : 34}>{names}</text>}
         </g>;
       })}
@@ -356,7 +356,7 @@ type Props = {
   onInterview: () => void;
   onExamples: () => void;
   onPause: () => void;
-  onInspect: (output?: boolean) => void;
+  onInspect: (output?: boolean, code?: boolean) => void;
   showStack: boolean; desktop: boolean;
   selection: VisualSelection; onSelection: (selection: VisualSelection) => void;
   showVariables: boolean;
@@ -413,8 +413,6 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     : beat?.kind === 'visit' ? 'Node visited' : beat?.kind === 'component' ? 'Component saved'
     : beat?.kind === 'write' ? 'State update' : beat?.kind === 'link' ? 'Link update' : beat?.kind === 'error' ? 'Exception'
     : beat?.kind === 'output' ? 'Output' : done && step?.done ? 'Finished' : allSteps ? 'Execution step' : 'Playback';
-  const sourceLine = cue?.line ?? (beat && ['compare', 'swap', 'bounds', 'probe', 'write', 'enqueue', 'dequeue', 'link'].includes(beat.kind)
-    ? replay?.steps[index - 1]?.l : allSteps ? replay?.steps[index - 1]?.l : undefined);
   const showingTree = view === 'calls';
   const canZoom = !showingTree && selection === null && scene?.kind === 'graph';
   const picked = useMemo(() => pickedValues(step, selection), [step, selection]);
@@ -452,7 +450,12 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
       else void document.exitFullscreen().catch(() => {});
     }).catch(() => {});
   };
-  useEffect(() => { setZoom(1); setFitTree(true); setView('visuals'); }, [replay?.id]);
+  useEffect(() => () => onFullscreen(false), [onFullscreen]);
+  useLayoutEffect(() => {
+    setZoom(1);
+    setFitTree(true);
+    setView(scene?.kind === 'recursion' && selection === null ? 'calls' : 'visuals');
+  }, [replay?.id, scene?.kind, selection === null]);
   useEffect(() => {
     if (!active) {
       settings.current?.removeAttribute('open');
@@ -492,9 +495,15 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     };
   }, [full, onFullscreen]);
 
+  useLayoutEffect(() => {
+    if (active) surface.current?.focus({ preventScroll: true });
+  }, [active]);
+  const executedLine = step?.error || step?.exc ? step.l :
+    beat?.decision?.line ?? beat?.topic?.line ?? replay?.steps[index - 1]?.l;
+  const snippet = executedLine ? lines[executedLine - 1]?.trim() : undefined;
   const narration = replay ? narrateStep(replay, index, lines) : 'Choose an example or run your own code.';
   const caption = <div className="watch-operation" data-error={beat?.kind === 'error'}>
-    <div className="operation-label"><i />{operation}{decision ? <span>{decisionLocation(decision)}</span> : sourceLine ? <span>Line {sourceLine}</span> : null}</div>
+    <div className="operation-label"><i />{operation}{decision && !snippet ? <span>{decisionLocation(decision)}</span> : null}</div>
     <p className="watch-caption" aria-live={playing ? 'off' : 'polite'}>
       {operation === 'Output' ? narration.replace(/^Output · /, '') : narration}
     </p>
@@ -510,7 +519,13 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
             <PlaybackTabs id="watch-view" view={view} onChange={setView} />
             <h2 tabIndex={-1}>{title}</h2>
           </div>
-          {caption}
+          <div className="watch-explanation">
+            {caption}
+            {snippet && <button className="watch-source" type="button" title={'Inspect line ' + executedLine + ' in context'}
+              onClick={() => { if (full) leave(); onInspect(false, true); }}>
+              <span>{beat?.decision ? decisionLocation(beat.decision) : `Line ${executedLine}`}</span><code>{snippet}</code><CodeXml size={16} />
+            </button>}
+          </div>
         </div>
         {showingTree ? <CallTreePanel id="watch-view" replay={replay} index={index} motion={motion} speed={speed} fit={fitTree} onFit={setFitTree} beat={beat} /> :
         <div className="scene-stack" id="watch-view-visuals-panel" role="tabpanel" aria-labelledby="watch-view-visuals">

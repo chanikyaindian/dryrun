@@ -12,6 +12,7 @@ import json
 import math
 from operator import is_
 import sys
+import time
 import types
 
 MAX_STEPS = 4000
@@ -63,6 +64,14 @@ class Output(io.StringIO):
     def __init__(self, on_output=None):
         super().__init__()
         self.on_output = on_output
+        self.last_size = 0
+        self.last_update = None
+
+    def publish(self):
+        if self.on_output is not None and self.tell() != self.last_size:
+            self.last_update = time.monotonic()
+            self.last_size = self.tell()
+            self.on_output(self.getvalue())
 
     def write(self, value):
         remaining = 8000 - self.tell()
@@ -70,8 +79,11 @@ class Output(io.StringIO):
             super().write(value[:remaining])
             if len(value) > remaining:
                 super().write('\n… output truncated …')
-            if self.on_output is not None:
-                self.on_output(self.getvalue())
+            # Batch before crossing the Python/JS boundary. A prompt and the
+            # final result always carry the full transcript independently.
+            if self.on_output is not None and (self.last_update is None or
+                    self.tell() - self.last_size >= 512 or time.monotonic() - self.last_update >= .032):
+                self.publish()
         return len(value)
 
 
@@ -520,7 +532,7 @@ def execution(output, input_text, read_line=None, trace=None):
             sys.modules['__main__'] = main
 
 
-def finish(tree, tracer, state):
+def finish(tree, tracer, state, compact=False):
     error = f'Execution stopped after {MAX_STEPS} steps.' if tracer.truncated else state['error']
     if error:
         last = tracer.steps[-1] if tracer.steps else {'l': 0, 'F': [EMPTY_FRAME], 'H': {}}
@@ -530,8 +542,16 @@ def finish(tree, tracer, state):
         heap = {}
         tracer.steps.append({'l': 0, 'out': tracer.out.getvalue(), 'done': 1, 'rd': tracer.reads,
                              'F': [{**EMPTY_FRAME, 'v': tracer.variables(state['scope'], heap)}], 'H': heap})
-    return json.dumps({'steps': tracer.steps, 'evs': tracer.events, 'feat': features(tree)},
-                      separators=(',', ':'), ensure_ascii=True, allow_nan=False)
+    data = {'steps': tracer.steps, 'evs': tracer.events, 'feat': features(tree)}
+    if compact:
+        # Ordinary stdout is append-only. Store one transcript and a Python
+        # character offset per snapshot, keeping unusual writes lossless.
+        transcript = tracer.steps[-1]['out']
+        if len(transcript) >= 128 and all(transcript.startswith(step['out']) for step in tracer.steps):
+            data['stdout'] = transcript
+            for step in tracer.steps:
+                step['out'] = len(step['out'])
+    return json.dumps(data, separators=(',', ':'), ensure_ascii=True, allow_nan=False)
 
 
 def run_trace(source, input_text=''):
@@ -544,7 +564,7 @@ def run_trace(source, input_text=''):
     return finish(tree, tracer, state)
 
 
-async def run_trace_async(source, input_text='', read_line=None, on_output=None, record=True):
+async def run_trace_async(source, input_text='', read_line=None, on_output=None, record=True, compact=False):
     tree, compiled, error = prepare(source, ast.PyCF_ALLOW_TOP_LEVEL_AWAIT, record=record)
     if error:
         return error
@@ -562,8 +582,9 @@ async def run_trace_async(source, input_text='', read_line=None, on_output=None,
                 task.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
+    output.publish()
     if tracer:
-        return finish(tree, tracer, state)
+        return finish(tree, tracer, state, compact)
     step = {'l': state['error_line'] or 0, 'out': output.getvalue(), 'F': [EMPTY_FRAME], 'H': {}, 'rd': []}
     if state['error']:
         step['error'] = state['error']

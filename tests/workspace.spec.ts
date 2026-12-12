@@ -28,7 +28,7 @@ async function last(page: Page) {
   await expect(slider(page)).toHaveValue((await slider(page).getAttribute('max'))!);
 }
 
-test('resize and reset the workspace without losing the current step', async ({ page }) => {
+test('resize the workspace and retain the split without losing the current step', async ({ page }) => {
   await offline(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/#watch');
@@ -49,12 +49,13 @@ test('resize and reset the workspace without losing the current step', async ({ 
   await page.reload();
   await inspect(page);
   await expect.poll(async () => (await splitter.boundingBox())!.x).toBeGreaterThan(before + 40);
-  await page.getByText('View', { exact: true }).click();
-  await page.getByRole('button', { name: 'Reset layout' }).click();
-  await expect.poll(async () => Math.abs((await splitter.boundingBox())!.x - before)).toBeLessThan(5);
+  await expect(page.getByText('View', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.visualization > .legend, .editor-foot, .pattern-strip')).toHaveCount(0);
+  await expect(page.locator('.cm-current-step')).toHaveCount(1);
+  const resized = (await splitter.boundingBox())!.x;
   await splitter.focus();
   await splitter.press('ArrowRight');
-  await expect.poll(async () => (await splitter.boundingBox())!.x).toBeGreaterThan(before);
+  await expect.poll(async () => (await splitter.boundingBox())!.x).toBeGreaterThan(resized);
 });
 
 test('desktop Watch variables, hidden visualization restore, theme, and Visualize in full screen keep their state', async ({ page }) => {
@@ -220,6 +221,7 @@ test('Write can run an edited draft directly in fullscreen Visualize', async ({ 
   await expect(page.getByRole('dialog', { name: 'Visualize in full screen' })).toBeVisible();
   await page.getByRole('button', { name: 'Exit full screen' }).click();
   await last(page);
+  await page.getByRole('button', { name: 'Show variables', exact: true }).click();
   await page.getByRole('tab', { name: 'Output' }).click();
   await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toContainText('6');
 });
@@ -350,10 +352,10 @@ test('fullscreen variable panels follow playback and match normal Watch', async 
   await inspectToggle.click();
   await expect(inspectVars).toBeHidden();
   await inspect.getByRole('button', { name: 'Exit full screen' }).click();
-  await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toBeHidden();
 });
 
-test('independent views, presets, and event navigation preserve playback', async ({ page }) => {
+test('on-demand explanations, variables and call tree preserve playback', async ({ page }) => {
   await offline(page);
   await page.goto('/#watch');
   await example(page, 'Recursion (Fibonacci)');
@@ -362,16 +364,20 @@ test('independent views, presets, and event navigation preserve playback', async
   await page.getByRole('tab', { name: 'Call tree', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Call tree', exact: true })).toBeVisible();
   await expect(page.locator('#stage')).toBeHidden();
+  await page.getByRole('button', { name: 'Show variables', exact: true }).click();
   await page.getByRole('tab', { name: /Call stack/ }).click();
   await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toContainText('Main program');
   await page.getByRole('tab', { name: 'Visualization', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Call tree', exact: true })).toBeHidden();
-  await page.getByText('View', { exact: true }).click();
+  await page.getByRole('button', { name: 'Hide inspector' }).click();
+  await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toBeHidden();
+  await expect(page.locator('.step-note')).toHaveCount(0);
+  const explain = page.getByRole('button', { name: 'Step explanation' });
+  await explain.click();
+  await expect(page.locator('.step-note')).toBeVisible();
+  await explain.click();
+  await expect(page.locator('.step-note')).toHaveCount(0);
   await expect(slider(page)).toHaveValue(position);
-  await page.getByRole('button', { name: 'Focus', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Show inspector' })).toBeVisible();
-  await page.getByRole('button', { name: 'Show inspector' }).click();
-  await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toBeVisible();
   await expect(page.getByLabel('Jump to event', { exact: true })).toBeHidden();
   await page.reload();
   await inspect(page);
@@ -413,6 +419,7 @@ test('reorder visualizations by pointer and buttons, zoom and focus variables', 
   await expect.poll(() => diagram.locator('svg').evaluate(svg => (svg as SVGElement).style.transform)).not.toBe(transform);
   await page.getByRole('button', { name: 'Previous step' }).click();
   expect((await order())[0]).toBe(before[0]);
+  await page.getByRole('button', { name: 'Show variables', exact: true }).click();
   await page.getByRole('region', { name: 'Inspector', exact: true }).getByRole('button', { name: /^graph/ }).click();
   await expect(page.locator('.focused-card')).toContainText('graph');
 });
@@ -438,7 +445,7 @@ test('mobile custom runs, retained draft, stale replay, syntax diagnostics', asy
   const originalStep = await slider(page).inputValue();
   await page.locator('header').getByRole('button', { name: 'Custom code', exact: true }).click();
   await editor(page).fill('if True print(1)');
-  await page.locator('header').getByRole('button', { name: 'Watch', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: 'Watch last run', exact: true }).click();
   await inspect(page);
   await expect(slider(page)).toHaveValue(originalStep);
   await page.locator('header').getByRole('button', { name: 'Custom code', exact: true }).click();
@@ -446,7 +453,7 @@ test('mobile custom runs, retained draft, stale replay, syntax diagnostics', asy
   await writeActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
   await expect(page.getByText(/Line 1, column .*SyntaxError/)).toBeVisible({ timeout: 90000 });
   await expect(page.locator('.cm-error-line')).toBeVisible();
-  await expect(page.locator('header').getByRole('button', { name: 'Watch', exact: true })).toBeVisible();
+  await expect(page.locator('header').getByRole('button', { name: 'Watch last run', exact: true })).toBeVisible();
   await example(page, 'Heap');
   await example(page, 'My code');
   await expect(editor(page)).toContainText('if True print(1)');
@@ -490,6 +497,7 @@ test('bundled lessons expose their key decision and finish with the offline engi
       await expect(page.locator('.watch-caption:visible')).toContainText(caption);
       await openWatchOptions(page);
       await page.getByRole('button', { name: 'Visualize this step' }).click();
+      await page.getByRole('button', { name: 'Step explanation' }).click();
       await expect(page.locator('.step-note')).toContainText(caption);
     } else await inspect(page);
     await last(page);

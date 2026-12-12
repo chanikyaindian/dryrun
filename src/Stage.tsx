@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { drawStage, resetStage } from '../js/views/stage.js';
 import { createStageControls } from '../js/views/interactions.js';
-import type { Preferences, Replay } from './workspace';
+import type { Replay } from './workspace';
 import { DecisionState } from './DecisionState';
 import { TopicPanel } from './TopicPanel';
 import { scopeValue } from './watchModel';
@@ -11,10 +11,11 @@ import type { VisualSelection } from './VisualPicker';
 import { rp } from '../js/views/basic.js';
 import type { TopicView } from './topicModel';
 
-type Props = { replay: Replay | null; index: number; views: Preferences['views']; focus: string; speed: number; motion: boolean; visible: boolean; onInteract: () => void; desktop: boolean; pinned: ReadonlyMap<string, string>; selection: VisualSelection };
+const renderers = { list: true, card: true, grid: true, iv: true, net: true, nodes: true, heap: true, bits: true, points: true };
+type Props = { replay: Replay | null; index: number; focus: string; speed: number; motion: boolean; visible: boolean; onInteract: () => void; desktop: boolean; pinned: ReadonlyMap<string, string>; selection: VisualSelection };
 type ArrayCue = NonNullable<TopicView['rows']>[number] & { barDomain?: TopicView['barDomain'] };
 
-export const Stage = memo(function Stage({ replay, index, views, focus, speed, motion, visible, onInteract, desktop, pinned, selection }: Props) {
+export const Stage = memo(function Stage({ replay, index, focus, speed, motion, visible, onInteract, desktop, pinned, selection }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const controls = useRef<ReturnType<typeof createStageControls> | null>(null);
   const run = useRef<number | undefined>(undefined);
@@ -22,6 +23,18 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
   const lastFocus = useRef('');
   const lastPins = useRef(pinned);
   const [notice, announce] = useState('');
+  const [plotSize, setPlotSize] = useState('');
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const hostNode = host.current!;
+    const observer = new ResizeObserver(([entry]) => {
+      if (hostNode.querySelector('.row')) {
+        setPlotSize(Math.round(entry.contentRect.width) + 'x' + Math.round(entry.contentRect.height));
+      }
+    });
+    observer.observe(hostNode);
+    return () => observer.disconnect();
+  }, [visible]);
   const [supportingRun, setSupportingRun] = useState<number>();
   const [supportCount, setSupportCount] = useState(0);
   const showSupporting = supportingRun !== undefined && supportingRun === replay?.id;
@@ -33,7 +46,7 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
     card.dataset.vizPriority = '4';
     return card;
   });
-  const model = selection === null && desktop && views.list ? replay?.watch.backtracking : undefined;
+  const model = selection === null && desktop ? replay?.watch.backtracking : undefined;
   const showDecision = Boolean(model?.states[index]);
   const candidate = replay?.watch.topic;
   const topic = visible && !focus && (desktop || candidate?.traceCue) ? candidate : undefined;
@@ -68,8 +81,8 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
     return rows;
   }, [replay, step, topic, view]);
   const plainArrays = nativeArrays.size > 0 || topic?.name === 'Sliding window' || topic?.name === 'Merge sort';
-  const topicVisible = Boolean(selection === null && view && !plainArrays && (view.grid ? views.grid : view.heap ? views.heap : view.trie ? views.nodes : view.ranges ? views.iv : replay?.source.lessonBits ? views.bits :
-    views.list && (view.rows?.length || view.facts?.length)));
+  const topicVisible = Boolean(selection === null && view && !plainArrays &&
+    (view.grid || view.heap || view.trie || view.ranges || replay?.source.lessonBits || view.rows?.length || view.facts?.length));
   const hideDuplicateTree = topicVisible && Boolean(view?.trie);
   const shownGrid = topicVisible ? view?.grid?.reference : undefined;
   const withSummary = Boolean(showDecision || topicVisible);
@@ -104,7 +117,7 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
       components: graphComponents.filter(group => group.index <= index).map(group => group.nodes),
     } : undefined;
     const count = drawStage(target, step, step.F.at(-1), replay.steps[index - 1], lastViewed.current, {
-      views: hideDuplicateTree || selection !== null ? { ...views, nodes: false, bits: false } : views,
+      views: hideDuplicateTree || selection !== null ? { ...renderers, nodes: false, bits: false } : renderers,
       focus, speed, roles: replay.roles, topics: replay.topics, nativeArrays, pinned: visiblePins, selectedOnly: selection !== null,
       relevance: replay.watch.relevance, indexNames: replay.watch.indexNames, scene, graphProgress, withSummary, showSupporting,
       omitNames: showDecision && model ? [model.names.path, ...model.names.input, ...model.names.results] : topicVisible ? topic?.variables : undefined,
@@ -126,7 +139,7 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
       if (card) target.scrollTop += card.getBoundingClientRect().top - target.getBoundingClientRect().top - 12;
     }
     lastFocus.current = focus;
-  }, [replay, index, views, focus, speed, visible, model, showDecision, topic, topicVisible, withSummary, showSupporting, hideDuplicateTree, shownGrid, summary, nativeArrays, pinned, visiblePins, selection]);
+  }, [plotSize, replay, index, focus, speed, visible, model, showDecision, topic, topicVisible, withSummary, showSupporting, hideDuplicateTree, shownGrid, summary, nativeArrays, pinned, visiblePins, selection]);
 
   return <>
     <div className="stage-content">
@@ -149,7 +162,7 @@ export const Stage = memo(function Stage({ replay, index, views, focus, speed, m
       {withSummary && createPortal(<>
         <div className="hd">{model && showDecision ? 'Backtracking state' : topic?.name}</div>
         {model && showDecision && <DecisionState model={model} index={index} decision={model.decisions.get(index)} compact focus={focus} />}
-        {view && topicVisible && <TopicPanel view={view} cue={cue} motion={motion} speed={speed} showKey />}
+        {view && topicVisible && <TopicPanel view={view} cue={cue} motion={motion} speed={speed} />}
       </>, summary)}
     </div>
     <span className="sr-only" role="status">{notice}</span>

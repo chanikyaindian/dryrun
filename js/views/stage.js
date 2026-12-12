@@ -96,7 +96,7 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
         : []) : pointers.filter(([name, value]) => indexNames.get(String(id))?.has(name) && value >= -heap.v.length && value < heap.v.length)
           .map(([name, value]) => [name, value < 0 ? value + heap.v.length : value]);
       const pickedPointers = row?.pointers ? row.pointers.map(({ name, index }) => [name, index]) : searchPointers;
-      drawList(element, label, heap, pickedPointers, id, step, row);
+      drawList(element, label, heap, pickedPointers, id, step, row, objects.length === 1 && !heapTreeEnabled && !withSummary);
       element._row.hidden = !views.list && !pinned.has(String(id));
       if (heapTreeEnabled) heapTree(element, heap.v, names.some(name => /seg/.test(name)) ? 1 : 0, searchPointers, step.H);
       else element._tr?.remove();

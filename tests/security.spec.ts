@@ -8,6 +8,7 @@ async function inspectOutput(page: Page, source: string) {
   await page.getByRole('complementary', { name: 'Run your Python' }).getByRole('button', { name: 'Visualize', exact: true }).click();
   await expect(page.getByRole('slider', { name: 'Playback step' })).toBeVisible({ timeout: 90000 });
   await page.getByRole('button', { name: 'Last step' }).click();
+  await page.getByRole('button', { name: 'Show variables', exact: true }).click();
   await page.getByRole('tab', { name: 'Output' }).click();
 }
 

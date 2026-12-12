@@ -13,15 +13,14 @@ Open the URL printed by Vite. Run `npm run build` for a static site in `dist/` a
 
 ## Using dryrun
 
-- **Examples** is the starting screen. Search by algorithm, filter by topic, or open a featured replay. Browser Back restores the catalog filters during the current session.
-- **Custom code** opens your local draft. Use **Run code** or **Ctrl+Enter** (**Cmd+Enter** on macOS) to run Python. Type input in the console when prompted. Use **Stop** to cancel a run or interrupt startup.
-- **Watch** opens after Run and follows meaningful events such as comparisons, swaps, changes to the search range, queue operations, table updates, and node relinking. Use the playback strip to step, scrub, or adjust speed. Open **Write Python** to edit your local draft.
-- **Visualize in full screen** opens the workspace immediately. The console stays available for input while your program runs. Use **Esc** or **Exit full screen** to return to the regular workspace.
-- Use **Predict next** when it appears to make a prediction and reveal the next recorded event.
-- Open **Inspect** to see the exact source from the run, variables, call frames, output, and every executed line. **Find line** jumps between visits to an executed line. Switching between Watch and Inspect keeps the trace position.
-- Drag the desktop dividers or focus one and press the arrow keys to resize. On smaller screens, switch between **Code**, **Visualize**, and **Inspect**. Choose a preset under **View** or adjust individual options.
-- Step with the timeline or the arrow keys, and press Space to play or pause outside controls. The event menu jumps to calls, output, and exceptions. Turn off **Follow execution** to read a different part of the program during playback.
-- Select a visualizable variable to bring its card into view. Use the grip or move buttons to reorder cards for the current replay. Drag diagrams to pan, or use the arrow keys when the diagram has focus. Use **+**, **−**, and **Fit** to adjust the view.
+- **Examples** opens the library. Try **Watch demo**, or open an example to edit it. Press **/** to search, **Enter** to open a single match and **Esc** to clear the search. Returning to the library restores filters and scroll position during the session.
+- **Top Interview 150** lets you filter by topic or difficulty and bookmark problems. **Open** loads an editable solution. The problem title opens the original problem on LeetCode.
+- **Custom code** opens your local draft. **Run code** or **Ctrl+Enter** (**Cmd+Enter** on macOS) runs Python and shows console output. Type input when prompted. **Stop** cancels a run. Use **Watch last run** to return to a previous replay while keeping your edits.
+- **Watch** records a guided replay of comparisons, swaps, calls and other events. Use **Predict next** when available to make a prediction, then check the recorded outcome. Open the source line to inspect that moment in **Visualize**.
+- **Visualize** highlights the line responsible for the current step. Choose **Step explanation** to read what happened. **Variables** opens the inspector with values, call frames and output. Switching between Watch and Visualize keeps your position. Exit full screen with **Esc**.
+- Drag the desktop divider or focus it and use the arrow keys. On small screens, switch between **Code**, **Canvas** and **State**.
+- Select a variable to find its diagram. Reorder cards with the grip or move buttons. Pan by dragging or using the arrow keys on a focused diagram. Use **+**, **−** and **Fit** to adjust the view.
+- Outside the editor and controls, use the arrow keys to step and Space to play or pause. Press **?** for shortcuts. The browser saves your draft, bookmarks, library layout and display preferences locally.
 
 ## Execution and playback
 
@@ -51,6 +50,7 @@ Vite dev and preview serve security headers. The Render Blueprint in `render.yam
 ## Tests
 
     python -B -m unittest discover -s py -v
+    node --test tests/replay.check.mjs
     npx playwright install chromium
     npm test
 

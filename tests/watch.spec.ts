@@ -458,10 +458,11 @@ test('desktop backtracking connects the first save and undo to the raw trace', a
   await openWatchOptions(page);
   await surface.getByRole('button', { name: 'Visualize this step' }).click();
   await expect(page.getByRole('slider', { name: 'Playback step' })).toHaveValue('39');
+  await page.getByRole('button', { name: 'Step explanation' }).click();
   await expect(page.locator('.step-note')).toContainText('Undo 3 and make it available again.');
   await expect(page.locator('.cm-execution-gutter')).toHaveCount(0);
-  await expect(page.locator('.cm-just-ran')).toBeVisible();
-  await expect(page.locator('.cm-next-line')).toBeVisible();
+  await expect(page.locator('.cm-current-step')).toHaveCount(1);
+  await expect(page.locator('.cm-just-ran, .cm-next-line')).toHaveCount(0);
   await page.locator('header').getByRole('button', { name: 'Watch', exact: true }).click();
   await timeline(page).press('End');
   await expect(saved.locator('.decision-count')).toHaveText('6');

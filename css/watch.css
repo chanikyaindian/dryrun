@@ -19,7 +19,7 @@
 .operation-label { display: flex; align-items: center; gap: 7px; font-weight: 650; font-size: 12px; color: var(--watch-accent); }
 .operation-label i { width: 9px; height: 9px; background: var(--hl); border: 1px solid var(--watch-amber); border-radius: 50%; }
 .operation-label span { margin-left: auto; color: var(--watch-muted); font: 11px var(--mono); white-space: nowrap; }
-.watch-caption { margin: var(--space-1) 0 0; font-size: clamp(16px, 1.8vw, 22px); line-height: 1.25; font-weight: 590; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.watch-caption { margin: var(--space-1) 0 0; font-size: clamp(15px, 1.55vw, 19px); line-height: 1.25; font-weight: 590; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .watch-operation[data-error="true"] .watch-caption { color: var(--bad); }
 .watch-canvas {
   min-width: 0; min-height: 0; position: relative; isolation: isolate; container-type: size;

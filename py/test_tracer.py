@@ -14,6 +14,17 @@ class TracerTests(unittest.TestCase):
         self.assertEqual(trace['steps'][-1]['out'], "Value? 10\n''\n")
         self.assertIn('No input left', trace['steps'][-1]['error'])
 
+    def test_batched_output_and_compact_snapshots(self):
+        source = "for i in range(500): print('🐍', i)"
+        updates = []
+        full = self.trace(source)
+        packed = json.loads(asyncio.run(run_trace_async(source, on_output=updates.append, compact=True)))
+        self.assertLess(len(updates), 100)
+        self.assertEqual(updates[-1], packed['stdout'])
+        for step in packed['steps']:
+            step['out'] = packed['stdout'][:step['out']]
+        self.assertEqual(full['steps'], packed['steps'])
+
     def test_output_only_runs_past_trace_limit(self):
         source = 'total = 0\nfor i in range(5000):\n    total += i\nprint(total)'
         result = json.loads(asyncio.run(run_trace_async(source, record=False)))

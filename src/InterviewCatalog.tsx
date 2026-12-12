@@ -1,8 +1,8 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ExternalLink, Play, Search } from 'lucide-react';
+import { ArrowLeft, Bookmark, CodeXml, ExternalLink, Search } from 'lucide-react';
 import { interviewCatalog } from '../js/interview-catalog.js';
 import { interviewLessons } from '../js/interview-lessons.js';
-import type { DocumentSource } from './workspace';
+import { readStored, saveStored, type DocumentSource } from './workspace';
 
 const source = 'https://leetcode.com/studyplan/top-interview-150/';
 const lessons: Record<string, { code: string; variables: string[]; grid?: string; nodeClass?: string;
@@ -11,6 +11,7 @@ const problems = interviewCatalog.map(([id, title, slug, difficulty, topic]) =>
   ({ id: Number(id), title: String(title), slug: String(slug), difficulty: String(difficulty), topic: String(topic) }));
 const groups = [...new Set(problems.map(problem => problem.topic))];
 const ready = problems.filter(problem => lessons[problem.slug]).length;
+const bookmarksKey = 'dryrun.interview.saved';
 const prefix = 'interview:';
 const documents = new Map<string, DocumentSource>();
 for (const { title, slug, difficulty, topic } of problems) {
@@ -28,6 +29,18 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
   const [query, setQuery] = useState('');
   const [topic, setTopic] = useState('');
   const [difficulty, setDifficulty] = useState('');
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [saved, setSaved] = useState(() => {
+    const items = readStored<unknown>(bookmarksKey, []);
+    return new Set<string>(Array.isArray(items) ? items.filter(item => typeof item === 'string') : []);
+  });
+  function bookmark(slug: string) {
+    const next = new Set(saved);
+    if (next.has(slug)) next.delete(slug);
+    else next.add(slug);
+    setSaved(next);
+    saveStored(bookmarksKey, [...next]);
+  }
   const [readyOnly, setReadyOnly] = useState(false);
   const page = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -42,11 +55,12 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
       button.focus({ preventScroll: true });
     } else heading.current?.focus({ preventScroll: true });
   }, [active]);
+  if (!active) return null;
   const needle = query.trim().toLowerCase();
   const found = problems.filter(problem =>
-    (!topic || problem.topic === topic) && (!difficulty || problem.difficulty === difficulty) && (!readyOnly || lessons[problem.slug]) &&
+    (!savedOnly || saved.has(problem.slug)) && (!topic || problem.topic === topic) && (!difficulty || problem.difficulty === difficulty) && (!readyOnly || lessons[problem.slug]) &&
     (!needle || String(problem.id) === needle.replace(/^#\s*/, '') || [problem.title, problem.topic, problem.difficulty].some(value => value.toLowerCase().includes(needle))));
-  const filtered = Boolean(query || topic || difficulty || readyOnly);
+  const filtered = Boolean(query || topic || difficulty || readyOnly || savedOnly);
   function openLesson(document: DocumentSource) {
     lastLesson.current = { key: document.key, scrollTop: page.current?.scrollTop ?? 0 };
     onLesson(document);
@@ -56,6 +70,7 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
     setTopic('');
     setDifficulty('');
     setReadyOnly(false);
+    setSavedOnly(false);
     if (page.current) page.current.scrollTop = 0;
     search.current?.focus({ preventScroll: true });
   }
@@ -65,7 +80,7 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
       <header className="interview-heading">
         <a className="interview-back" href="#" onClick={event => { event.preventDefault(); onBack(); }}><ArrowLeft size={15} />Examples</a>
         <h1 ref={heading} id="interview-title" tabIndex={-1}>Top Interview 150</h1>
-        <p>Select Watch to open the Python solution in Custom code. From there, run it, edit it, or follow it step by step.</p>
+        <p>Open a Python solution to edit, run, or replay it. Bookmark problems to revisit on this device.</p>
         <div className="interview-meta">
           {ready < problems.length && <span><strong>{problems.length}</strong> problems</span>}
           <span><strong>{ready}</strong> runnable walkthroughs</span>
@@ -87,6 +102,9 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
           <option value="">All levels</option>{['Easy', 'Medium', 'Hard'].map(level => <option key={level}>{level}</option>)}
         </select></label>
         {ready < problems.length && <label className="interview-filter"><input type="checkbox" checked={readyOnly} onChange={event => setReadyOnly(event.target.checked)} />Walkthroughs only</label>}
+        <button type="button" className="button neutral saved-filter" aria-pressed={savedOnly} onClick={() => setSavedOnly(!savedOnly)}>
+          <Bookmark size={16} />Saved ({saved.size})
+        </button>
         {filtered && <button type="button" className="button neutral compact" onClick={clearFilters}>Clear filters</button>}
       </div>
       <p className="catalog-count" role="status">{found.length} {found.length === 1 ? 'problem' : 'problems'}</p>
@@ -98,18 +116,21 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
           <ul>{matches.map(problem => {
             const document = interviewDocument(prefix + problem.slug);
             return <li className="interview-row" key={problem.slug}>
+              <button type="button" className="icon-button bookmark" aria-pressed={saved.has(problem.slug)}
+                aria-label={'Bookmark ' + problem.title} title={saved.has(problem.slug) ? 'Remove bookmark' : 'Bookmark problem'}
+                onClick={() => bookmark(problem.slug)}><Bookmark /></button>
               <span className="interview-number">{problem.id}</span>
               <a className="interview-problem" href={'https://leetcode.com/problems/' + problem.slug + '/'} target="_blank" rel="noreferrer"
                 aria-description="Opens the LeetCode problem in a new tab">{problem.title}<ExternalLink size={13} aria-hidden="true" /></a>
               <span className="interview-difficulty" data-difficulty={problem.difficulty}>{problem.difficulty}</span>
               {document ? <button type="button" className="button neutral compact interview-watch" data-lesson={document.key}
-                aria-label={'Watch ' + problem.title} aria-description="Opens the solution in Custom code" onClick={() => openLesson(document)}><Play size={14} />Watch</button> :
+                aria-label={'Open ' + problem.title} aria-description="Opens the solution in Custom code" onClick={() => openLesson(document)}><CodeXml size={14} />Open</button> :
                 <span className="interview-status">Problem link</span>}
             </li>;
           })}</ul>
         </section>;
       })}
-      {!found.length && <div className="catalog-empty">No problems match these filters.</div>}
+      {!found.length && <div className="catalog-empty">{savedOnly && !saved.size ? 'Bookmark a problem to see it here.' : 'No problems match these filters.'}</div>}
     </div>
   </main>;
 });

@@ -84,7 +84,7 @@
           });
         };
         py.globals.set('READ_LINE', typeof WebAssembly.Suspending === 'function' ? readLine : false);
-        const json = await py.runPythonAsync('await run_trace_async(USER_SRC, read_line=READ_LINE, on_output=SHOW_OUTPUT, record=RECORD_TRACE)');
+        const json = await py.runPythonAsync('await run_trace_async(USER_SRC, read_line=READ_LINE, on_output=SHOW_OUTPUT, record=RECORD_TRACE, compact=True)');
         if (typeof json !== 'string' || json.length > 24 * 1024 * 1024) {
           postMessage({ type: 'oversized', id });
           return;

@@ -42,6 +42,22 @@ function snapshot(step) {
     Object.keys(Object.setPrototypeOf(frame.v, null)).every(key => value(frame.v, key)));
 }
 
+// Python counts code points. Map those to JS offsets once, then slice the
+// shared string; never concatenate an untrusted chain of transcript deltas.
+function restoreOutput(steps, stdout, bytes) {
+  if (typeof stdout !== 'string' || stdout.length > 8200) return false;
+  const ends = [0];
+  for (const point of stdout) ends.push(ends.at(-1) + point.length);
+  for (const step of steps) {
+    if (!record(step) || !integer(step.out) || step.out >= ends.length) return false;
+    const end = ends[step.out];
+    bytes += end;
+    if (bytes > maxTraceLength) return false;
+    step.out = stdout.slice(0, end);
+  }
+  return true;
+}
+
 export function parseTrace(json) {
   const invalid = () => Error('The Python runtime returned an invalid or oversized trace.');
   if (typeof json !== 'string' || json.length > maxTraceLength) throw invalid();
@@ -53,7 +69,8 @@ export function parseTrace(json) {
   }
   if (!record(data)) throw invalid();
   const { steps, evs, feat } = data;
-  if (!Array.isArray(steps) || !steps.length || steps.length > 4001 || !steps.every(snapshot) ||
+  if (!Array.isArray(steps) || !steps.length || steps.length > 4001 ||
+      (Object.hasOwn(data, 'stdout') && !restoreOutput(steps, data.stdout, json.length)) || !steps.every(snapshot) ||
       !Array.isArray(evs) || evs.length > 16000 || !evs.every(event =>
         record(event) && ['c', 'r'].includes(event.t) && integer(event.s) && event.s <= steps.length &&
         (event.t === 'c' ? typeof event.lab === 'string' : optionalText(event.lab)) && optionalText(event.rv)) || !strings(feat, 1024)) throw invalid();

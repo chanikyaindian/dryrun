@@ -493,7 +493,9 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
         action = { kind: 'return', label: 'Return ' + call.rv + (label ? ' from ' + label : '') + '.' };
       }
     }
-    if (!action && previous && (scene.kind === 'value' || scene.fallback) && assignment.test(line)) {
+    // A comprehension may run several times before the grid exists.
+    // Start on the completed grid, keeping loop temporaries in All steps.
+    if (!action && previous && (scene.kind === 'value' || (scene.fallback && scene.kind !== 'grid')) && assignment.test(line)) {
       const frame = step.F.at(-1), old = previous.F.at(-1);
       if (frame && old && frame.n === old.n && step.F.length === previous.F.length) {
         const edit = Object.entries(frame.v).find(([key, value]) => isAtom(value) && !Object.is(old.v[key], value));
@@ -525,15 +527,7 @@ export function makeWatch(document: DocumentSource, steps: Step[], calls: { t: s
   return { scene, beats, currentNodes, sceneSteps, relevance, indexNames, calls: callForest, graphVisits, graphComponents, backtracking, callPaths: tracedBacktracking?.pathAtCall, topic };
 }
 
-export function beatPosition(beats: Beat[], index: number) {
-  let low = 0, high = beats.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (beats[middle].index <= index) low = middle + 1;
-    else high = middle;
-  }
-  return low - 1;
-}
+export { beatPosition } from './beatPosition';
 
 export function watchLandmarks(beats: Beat[]) {
   const result = new Map<number, string>(), seen = new Set<string>();

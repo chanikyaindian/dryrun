@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
-import type { Playback } from './workspace';
+import { currentLine, type Playback } from './workspace';
 
 type Props = { playback: Playback; speed: number; onSpeed: (speed: number) => void; onSeek: (index: number) => void; onStep: (direction: number) => void; onPlay: () => void; compact?: boolean };
 const speeds = [[1000, 'Slow'], [560, 'Normal'], [240, 'Fast']] as const;
@@ -7,7 +7,7 @@ const speeds = [[1000, 'Slow'], [560, 'Normal'], [240, 'Fast']] as const;
 export function Timeline({ playback, speed, onSpeed, onSeek, onStep, onPlay, compact = false }: Props) {
   const { index, replay, playing, pending } = playback;
   const max = Math.max(0, (replay?.steps.length ?? 1) - 1);
-  const line = replay?.steps[index]?.l;
+  const line = currentLine(replay?.steps[index], replay?.steps[index - 1]);
   const playLabel = playing ? 'Pause' : index === max && max > 0 ? 'Replay' : 'Play';
 
   return <footer className={'timeline playback-controls' + (compact ? ' timeline-compact' : '')} aria-label="Playback controls">

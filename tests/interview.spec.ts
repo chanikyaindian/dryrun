@@ -14,8 +14,8 @@ test('Top Interview 150 has a walkthrough for every problem and filters the offi
   await expect(rows.first().getByRole('link')).toHaveText('Merge Sorted Array');
   await expect(rows.last().getByRole('link')).toHaveText('Maximal Square');
   await expect(rows.nth(24).getByRole('link')).toHaveText('Valid Palindrome');
-  await expect(rows.last().getByRole('button', { name: 'Watch Maximal Square' })).toBeVisible();
-  await expect(rows.getByRole('button', { name: /^Watch / })).toHaveCount(150);
+  await expect(rows.last().getByRole('button', { name: 'Open Maximal Square' })).toBeVisible();
+  await expect(rows.getByRole('button', { name: /^Open / })).toHaveCount(150);
   await expect(page.getByRole('checkbox', { name: 'Walkthroughs only' })).toHaveCount(0);
   await page.getByRole('searchbox', { name: 'Find interview problems' }).fill('125');
   await expect(rows).toHaveCount(1);
@@ -26,7 +26,21 @@ test('Top Interview 150 has a walkthrough for every problem and filters the offi
   await expect(rows).toHaveCount(150);
 });
 
-test('the study plan keeps filters and restores the lesson button after Visualize Focus', async ({ page }) => {
+test('saved problems persist and can be removed from the filtered list', async ({ page }) => {
+  await page.goto('/#interview');
+  const bookmark = page.getByRole('button', { name: 'Bookmark Merge Sorted Array', exact: true });
+  await bookmark.click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Saved (1)' }).click();
+  await expect(page.locator('.interview-row')).toHaveCount(1);
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+  await bookmark.click();
+  await expect(page.getByText('Bookmark a problem to see it here.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.locator('.interview-row')).toHaveCount(150);
+});
+
+test('the study plan keeps filters and restores the lesson button after Visualize', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/#interview');
@@ -50,11 +64,10 @@ test('the study plan keeps filters and restores the lesson button after Visualiz
   await expect(editor).toContainText('# My notes');
   await editor.fill(original);
   await page.getByRole('complementary', { name: 'Run your Python' }).getByRole('button', { name: 'Visualize', exact: true }).click();
-  await page.getByText('View', { exact: true }).click();
-  await page.getByRole('button', { name: 'Focus', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toBeHidden();
   await page.getByRole('link', { name: 'Back to study plan' }).click();
   await expect(search).toHaveValue('#209');
-  await expect(page.getByRole('button', { name: 'Watch Minimum Size Subarray Sum', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open Minimum Size Subarray Sum', exact: true })).toBeFocused();
 });
 
 test('walkthrough pointers follow their own arrays and slide with the window', async ({ page }) => {
@@ -132,6 +145,7 @@ test('Watch all steps and fullscreen Visualize share the trace position and expl
   const inspect = page.getByRole('slider', { name: 'Playback step' });
   await expect(inspect).toHaveAttribute('max', last!);
   await expect(inspect).toHaveValue(String(expanded + 1));
+  await page.getByRole('button', { name: 'Step explanation' }).click();
   await expect(page.locator('.step-note strong')).toHaveText(sentence);
   await page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' }).click();
   const dialog = page.getByRole('dialog', { name: 'Visualize in full screen' });
@@ -147,7 +161,7 @@ test('Watch all steps and fullscreen Visualize share the trace position and expl
   await expect(dialog.locator('.step-note strong')).not.toHaveText(sentence);
   await toggle.click();
   await page.keyboard.press('Escape');
-  await expect(page.locator('.step-note')).toBeVisible();
+  await expect(page.locator('.step-note')).toHaveCount(0);
   await page.reload();
   await page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' }).click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -161,7 +175,7 @@ for (const start of [0, 25, 50, 75, 100, 125]) {
     await page.goto('/#interview');
     const lessons: Record<string, { output: string }> = interviewLessons;
     for (const [, title, slug] of interviewCatalog.slice(start, start + 25)) {
-      await page.getByRole('button', { name: 'Watch ' + title, exact: true }).click();
+      await page.getByRole('button', { name: 'Open ' + title, exact: true }).click();
       await expect(page).toHaveURL(new RegExp('#write\\?lesson=' + slug + '$'));
       await page.getByRole('complementary', { name: 'Run your Python' }).getByRole('button', { name: 'Watch', exact: true }).click();
       await expect(page).toHaveURL(new RegExp('#watch\\?lesson=' + slug + '$'));
@@ -227,6 +241,7 @@ for (const start of [0, 25, 50, 75, 100, 125]) {
       await expect(page).toHaveURL(new RegExp('#inspect\\?lesson=' + slug + '$'));
       const raw = page.getByRole('slider', { name: 'Playback step' });
       await expect(raw).toHaveValue(String(checkpoint));
+      await page.getByRole('button', { name: 'Step explanation' }).click();
       await expect(page.locator('.step-note')).toContainText(caption);
       if (slug === 'maximal-square') {
         await expect(page.getByRole('table', { name: 'sizes', exact: true }).locator('td[data-related="true"]')).toHaveCount(3);
@@ -239,13 +254,13 @@ for (const start of [0, 25, 50, 75, 100, 125]) {
         await expect(page.getByText('image, matrix, 3 by 3', { exact: true })).toHaveCount(0);
       }
       await page.getByRole('button', { name: 'Last step' }).click();
-      await page.getByRole('tab', { name: 'Output' }).click();
+      await page.getByRole('button', { name: 'Open output' }).click();
       await expect(page.locator('.output-block pre')).toHaveText(lessons[String(slug)].output, { useInnerText: true });
       if (slug === 'valid-palindrome') {
         await page.reload();
         await expect(page.getByText('Valid Palindrome', { exact: true }).filter({ visible: true })).toBeVisible();
         await page.getByRole('button', { name: 'Last step' }).click();
-        await page.getByRole('tab', { name: 'Output' }).click();
+        await page.getByRole('button', { name: 'Open output' }).click();
         await expect(page.locator('.output-block pre')).toHaveText(lessons[String(slug)].output, { useInnerText: true });
       }
       await page.getByRole('link', { name: 'Back to study plan' }).click();

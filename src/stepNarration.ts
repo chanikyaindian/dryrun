@@ -1,6 +1,6 @@
 import { explain } from '../js/views/narration.js';
 import { diffs } from '../js/views/basic.js';
-import { beatPosition } from './watchModel';
+import { beatPosition } from './beatPosition';
 import type { Replay } from './workspace';
 
 export function narrateStep(replay: Replay, index: number, lines: string[], changes?: string[]) {

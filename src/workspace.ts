@@ -1,5 +1,5 @@
-import { detect } from '../js/detect/detector.js';
-import { beatPosition, makeWatch, type WatchModel } from './watchModel';
+import type { WatchModel } from './watchModel';
+import { beatPosition } from './beatPosition';
 
 export type Value = null | string | number | boolean | { r?: string | number; f?: string; p?: string };
 export type Frame = { n: string; a: string[]; v: Record<string, Value> };
@@ -10,7 +10,7 @@ export type Step = {
   syntax?: { column?: number; endLine?: number; endColumn?: number };
 };
 type CallEvent = { t: 'c' | 'r'; s: number; lab?: string; rv?: string };
-type Trace = Step[] & { feat?: string[]; evs?: CallEvent[] };
+export type Trace = Step[] & { feat?: string[]; evs?: CallEvent[] };
 export type DocumentSource = { key: string; code: string; title?: string; description?: string; lesson?: string[];
   lessonGrid?: string; lessonNodeClass?: string; lessonTrie?: boolean; lessonHeap?: string;
   lessonBits?: { names: string[]; width: number };
@@ -21,16 +21,6 @@ export type Replay = {
   matches: PatternMatch[]; roles: Set<string>; topics: Set<string>;
   watch: WatchModel;
 };
-
-export function createReplay(id: number, source: DocumentSource, steps: Trace): Replay {
-  const matches = steps[0]?.syntax ? [] : detect(source.code, steps, steps.feat ?? null) as PatternMatch[];
-  const watch = makeWatch(source, steps, steps.evs ?? []);
-  return {
-    id, source, steps, matches,
-    roles: new Set(steps.feat ?? []), topics: new Set(matches.map(match => match.n)),
-    watch,
-  };
-}
 
 export type Playback = {
   replay: Replay | null; index: number; playing: boolean; pending: boolean; error: string; motion: boolean;
@@ -78,30 +68,16 @@ export function playbackReducer(state: Playback, action: Action): Playback {
   }
 }
 
-export const primaryOptions = [
-  ['pattern', 'Detected pattern'], ['narration', 'Step explanation'], ['highlight', 'Code highlights'],
-  ['stack', 'Call stack'],
-] as const;
-export const rendererOptions = [
-  ['list', 'Arrays and strings'], ['card', 'Collection and object cards'], ['grid', 'Grids and tables'],
-  ['iv', 'Intervals'], ['net', 'Graphs'], ['nodes', 'Linked lists, trees and tries'], ['heap', 'Heap and segment trees'],
-  ['bits', 'Bits and flags'], ['points', 'Coordinate plots'],
-] as const;
-export type ViewKey = (typeof primaryOptions | typeof rendererOptions)[number][0];
+// A snapshot contains the effects of the preceding instruction. At the
+// beginning and at an exception the snapshot itself identifies the line.
+export function currentLine(step?: Step, previous?: Step) {
+  if (!step) return;
+  return step.error || step.exc ? step.l : previous?.l || step.l;
+}
+
 export type Preferences = {
-  views: Record<ViewKey, boolean>; follow: boolean; inspector: boolean; speed: number;
-  explicitStack?: boolean; watchVariables?: boolean; dark?: boolean; navbarHidden?: boolean;
-  watchSteps?: boolean; fullscreenSteps?: boolean;
-  inspectFullscreenVariables?: boolean;
-};
-export type Preset = 'Learn' | 'Debug' | 'Focus';
-const keys = [...primaryOptions, ...rendererOptions].map(([key]) => key);
-const allViews = Object.fromEntries(keys.map(key => [key, true])) as Preferences['views'];
-export const defaults: Preferences = { views: allViews, follow: true, inspector: true, speed: 560 };
-export const presets: Record<Preset, Pick<Preferences, 'views' | 'inspector' | 'explicitStack'>> = {
-  Learn: { views: { ...allViews }, inspector: true, explicitStack: undefined },
-  Debug: { views: { ...allViews, pattern: false }, inspector: true, explicitStack: undefined },
-  Focus: { views: { ...allViews, pattern: false, narration: false, stack: false }, inspector: false, explicitStack: undefined },
+  speed: number; explicitStack?: boolean; watchVariables?: boolean; dark?: boolean;
+  navbarHidden?: boolean; watchSteps?: boolean; inspectFullscreenVariables?: boolean;
 };
 export function readStored<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
@@ -113,21 +89,12 @@ export function saveStored<T>(key: string, value: T) {
 export const preferencesKey = 'dryrun.workspace.v1';
 export function loadPreferences(): Preferences {
   const saved = readStored<Partial<Preferences> & { watchFullscreenVariables?: boolean }>(preferencesKey, {});
-  const old = readStored<Partial<Preferences['views']>>('dryrun.playback-views.v1', {});
-  const views = { ...allViews };
-  for (const key of keys) {
-    const value = saved.views?.[key] ?? old[key];
-    if (typeof value === 'boolean') views[key] = value;
-  }
   return {
-    views,
     explicitStack: saved.explicitStack === true,
     watchVariables: saved.watchVariables === true || saved.watchFullscreenVariables === true, dark: saved.dark === true,
     navbarHidden: saved.navbarHidden === true,
     watchSteps: typeof saved.watchSteps === 'boolean' ? saved.watchSteps : undefined,
-    fullscreenSteps: saved.fullscreenSteps !== false,
     inspectFullscreenVariables: saved.inspectFullscreenVariables === true,
-    follow: saved.follow !== false, inspector: saved.inspector !== false,
-    speed: [1000, 560, 240].includes(saved.speed ?? 0) ? saved.speed! : defaults.speed,
+    speed: [1000, 560, 240].includes(saved.speed ?? 0) ? saved.speed! : 560,
   };
 }

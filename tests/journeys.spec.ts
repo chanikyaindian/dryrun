@@ -47,6 +47,24 @@ test('Data Saver defers Python downloads until Custom code opens', async ({ page
   await expect.poll(() => requests).toBeGreaterThan(0);
 });
 
+test('library keyboard search opens one match and preserves the chosen layout', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'List view' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('/');
+  const search = page.getByRole('searchbox', { name: 'Filter examples' });
+  await expect(search).toBeFocused();
+  await search.fill('no matches here');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await search.fill('binary search tree');
+  await search.press('Enter');
+  await expect(page).toHaveURL(/#write\?example=Binary%20search%20tree$/);
+  await page.goBack();
+  await expect(search).toHaveValue('binary search tree');
+});
+
 test('the example catalog filters by topic and browser Back restores the search', async ({ page }) => {
   await page.context().route(pythonAssets, route => route.abort());
   await page.goto('/');
