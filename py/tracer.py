@@ -625,7 +625,27 @@ async def run_trace_async(source, input_text='', read_line=None, on_output=None,
         return error
     tracer = Tracer(tree, on_output) if record else None
     output = tracer.out if tracer else Output(on_output)
-    with execution(output, input_text, read_line, tracer.trace if tracer else None) as state:
+    # Run code keeps a replay when recording is cheap. Stop observing expensive
+    # programs without interrupting them or counting time spent waiting for input.
+    trace = tracer.trace if tracer else None
+    if record == 'preview':
+        remaining = 0.150
+
+        def preview(frame, event, value):
+            nonlocal remaining, tracer
+            if not trace_frame(frame):
+                return None
+            if len(tracer.steps) >= MAX_STEPS or remaining <= 0:
+                sys.settrace(None)
+                tracer = None
+                return None
+            started = time.perf_counter()
+            tracer.trace(frame, event, value)
+            remaining -= time.perf_counter() - started
+            return preview
+
+        trace = preview
+    with execution(output, input_text, read_line, trace) as state:
         existing_tasks = asyncio.all_tasks()
         try:
             coroutine = eval(compiled, state['scope'])

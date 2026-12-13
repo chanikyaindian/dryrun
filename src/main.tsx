@@ -1,15 +1,16 @@
 import { Component, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { StudyPage, StudyNote } from './Study';
+import { Landing } from './Landing';
 import { roadmap, visualizer, compiler, follow, interview, origin, pages, parseRoute, routeFor, pageSchema, type Mode } from './pages';
 import { createRoot } from 'react-dom/client';
 import { Group, Panel, Separator, type Layout } from 'react-resizable-panels';
-import { FileOutput, MessageCircleQuestion, Activity, BookOpen, GraduationCap, CircleAlert, CodeXml, ListTree, Maximize, Minimize, Moon, PanelTopClose, PanelTopOpen, Sun, Variable, X } from 'lucide-react';
+import { FileOutput, MessageCircleQuestion, Activity, BookOpen, GraduationCap, CircleAlert, CodeXml, ListTree, Maximize, Minimize, Moon, Sun, Variable, X } from 'lucide-react';
 import { Engine } from '../js/engine/engine.js';
 import { SAMPLES } from '../js/samples.js';
 import { narrateStep } from './stepNarration';
 import { Inspector, type InspectionTab } from './Inspector';
 import { VariableSnapshot } from './VariableSnapshot';
-import { demoValues } from './SortPreview';
+import { demoCode } from './SortPreview';
 import { Shortcuts } from './Shortcuts';
 import { Timeline } from './Timeline';
 import { Library, exampleNames, type ExampleName } from './Library';
@@ -17,7 +18,7 @@ import { WriteConsole, WriteToolbar, type RunDestination } from './WriteGuide';
 import { CallTreePanel, PlaybackTabs, type PlaybackView } from './PlaybackViews';
 import type { VisualSelection } from './VisualPicker';
 import { decisionLocation } from './backtracking';
-import { initialPlayback, loadPreferences, playbackReducer, preferencesKey, readStored, saveStored, type DocumentSource, type Step } from './workspace';
+import { initialPlayback, loadPreferences, playbackReducer, preferencesKey, readStored, saveStored, type DocumentSource, type Trace, type Step } from './workspace';
 import '../css/renderers.css';
 import '../css/app.css';
 import '../css/watch.css';
@@ -26,6 +27,7 @@ import '../css/dark.css';
 import '../css/library.css';
 import '../css/studio.css';
 import '../css/study.css';
+import '../css/landing.css';
 import '@fontsource-variable/space-grotesk';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/600.css';
@@ -45,7 +47,7 @@ const myCode = 'my-code';
 const firstSample = exampleNames[0];
 const sortingDemo: DocumentSource = {
   key: 'bubble-demo', title: 'Bubble sort',
-  code: SAMPLES['Bubble sort'].replace(/^arr = .+/, 'arr = [' + demoValues.join(', ') + ']'),
+  code: demoCode,
 };
 const media = window.matchMedia('(max-width: 760px)');
 const subscribeRuntime = (listener: () => void) => Engine.subscribe(listener);
@@ -115,23 +117,18 @@ function App() {
   });
   const [prefs, setPrefs] = useState(loadPreferences);
   const [mode, setMode] = useState(readMode);
-  const [homeVisit, setHomeVisit] = useState(0);
   const [openedInterview, setOpenedInterview] = useState(mode === 'interview');
   const modeRef = useRef(mode);
   const focusedMode = useRef(mode);
   const [immersed, setImmersed] = useState(false);
   const [inspectFullscreen, setInspectFullscreen] = useState(false);
   const workspace = useRef<HTMLElement>(null);
-  const hideNavbar = useRef<HTMLButtonElement>(null);
-  const showNavbar = useRef<HTMLButtonElement>(null);
   const inspectExpand = useRef<HTMLButtonElement>(null);
   const inspectFullRequest = useRef(false);
   const inspectNative = useRef(false);
   const watching = mode === 'watch';
   const writing = mode === 'write';
   const inspecting = mode === 'inspect';
-  const navbarHidden = prefs.navbarHidden === true;
-  const showNavbarControl = navbarHidden && !inspectFullscreen && !immersed;
   const [playback, dispatch] = useReducer(playbackReducer, initialPlayback);
   const pause = useCallback(() => dispatch({ type: 'pause' }), []);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('visualize');
@@ -170,6 +167,8 @@ function App() {
   const currentReplay = useRef(replay);
   currentReplay.current = replay;
   const isRunning = useRef(false);
+  // Only the most recent console run is reusable. Never persist input or traces.
+  const recorded = useRef<{ source: DocumentSource; trace?: Trace; inputs: string[] } | null>(null);
   const cancelRun = useCallback(() => {
     if (!isRunning.current) return;
     isRunning.current = false;
@@ -227,7 +226,38 @@ function App() {
     const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [mode, mobile, workspaceTab, inspectFullscreen]);
-  useEffect(() => { if (writing && !Engine.ready) void Engine.init(); }, [writing, consoleResult]);
+  // A completed program needs no new interpreter for playback. Warm a fresh
+  // worker when editing resumes, or let an explicit Run request it directly.
+  const preparePython = writing && !terminalMatches && !sameSource;
+  useEffect(() => {
+    if (preparePython && !Engine.ready && !document.hidden) void Engine.init();
+  }, [preparePython]);
+  useEffect(() => {
+    // A page in browser history should not keep a Python worker alive.
+    // Release unused workers on long pauses, including speculative warmups.
+    let timer: number | undefined;
+    const release = () => { if (!isRunning.current) Engine.releaseIdle(); };
+    const update = () => {
+      clearTimeout(timer);
+      if (window.document.hidden || !writing) timer = window.setTimeout(release, 30000);
+      else if (preparePython && !isRunning.current && !Engine.ready) void Engine.init();
+    };
+    const leave = () => {
+      clearTimeout(timer);
+      cancelRun();
+      Engine.releaseIdle();
+    };
+    if (!writing) timer = window.setTimeout(release, 30000);
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', update);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', update);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [writing, preparePython, cancelRun]);
 
   const enterInspectFullscreen = useCallback(() => {
     const element = workspace.current;
@@ -251,7 +281,7 @@ function App() {
     setInspectFullscreen(false);
     if (workspace.current && document.fullscreenElement === workspace.current) void document.exitFullscreen().catch(() => {});
     requestAnimationFrame(() => {
-      const target = modeRef.current === 'write' ? workspace.current?.querySelector<HTMLElement>('.write-run')
+      const target = modeRef.current === 'write' ? document.querySelector<HTMLElement>('.write-run')
         : inspectExpand.current ?? document.querySelector<HTMLElement>('.workspace-tabs [aria-current="page"]');
       target?.focus({ preventScroll: true });
     });
@@ -262,22 +292,34 @@ function App() {
     const id = ++request.current;
     const origin = modeRef.current;
     const started = performance.now();
-    setElapsed(undefined);
+    let inputWait = 0;
+    const last = recorded.current;
+    const cached = !outputOnly && last?.source.key === document.key && last.source.code === document.code ? last : null;
+    recorded.current = null;
+    if (!cached) {
+      setElapsed(undefined);
+      setConsoleResult(undefined);
+    }
     lastRequest.current = document;
     setTerminalPrompt(null);
     setTerminalOutput('');
-    setConsoleResult(undefined);
     dispatch({ type: 'run' });
     try {
       const sample = catalogDocument(document.key)?.code === document.code;
-      const execution = Engine.run(document.code, {
+      const inputs: string[] = [];
+      let nextInput = 0;
+      const execution = cached?.trace ?? Engine.run(document.code, {
         sample, outputOnly,
         onOutput: interactive ? (output: string) => { if (id === request.current) setTerminalOutput(output); } : undefined,
         onPrompt: interactive ? (output: string, limit: number, send: (line: string) => boolean) => {
           if (id !== request.current) return;
+          if (cached && nextInput < cached.inputs.length && send(cached.inputs[nextInput++])) return;
+          const prompted = performance.now();
           setTerminalOutput(output);
           setTerminalPrompt({ limit, send: line => {
             if (!send(line)) return false;
+            inputWait += performance.now() - prompted;
+            if (outputOnly) inputs.push(line);
             setTerminalPrompt(null);
             setTerminalOutput(output + line + '\n');
             return true;
@@ -288,9 +330,13 @@ function App() {
       if (id !== request.current) return;
       if (!trace) throw Error('Run interrupted. Select Run to try again.');
       isRunning.current = false;
-      setElapsed(Math.round(performance.now() - started));
+      if (!cached) setElapsed(Math.round(performance.now() - started - inputWait));
       if (!analysis) {
         const finalStep = trace.at(-1);
+        const reusable = trace.length > 1 || finalStep?.syntax || sample;
+        recorded.current = { source: document, trace: reusable ? trace : undefined, inputs: reusable ? [] : inputs };
+        // Load playback code after output is available, off the first-run path.
+        void Promise.all([import('./createReplay'), import('./Stage'), import('./Watch')]).catch(() => {});
         setConsoleResult(finalStep);
         setDraftIssue(finalStep?.syntax ? { source: document.code, step: finalStep } : null);
         dispatch({ type: 'console-ready' });
@@ -348,6 +394,10 @@ function App() {
       // A fragment change may deliver both events for one history entry.
       if (url === handledUrl.current) return;
       handledUrl.current = url;
+      if (isLanding()) {
+        location.reload();
+        return;
+      }
       cancelRun();
       pause();
       if (!interviewModule && isInterviewLesson()) {
@@ -562,49 +612,58 @@ function App() {
     : pythonStatus === 'Downloading Python…' ? pythonStatus : 'Starting Python…')
     : playback.error || (sameSource ? '' : replay ? (replay.source.key === docKey ? 'Code changed · Run to update' : 'Showing previous replay · Run to update') : '');
 
-  function setNavbarHidden(hidden: boolean) {
-    setPrefs(old => ({ ...old, navbarHidden: hidden }));
-    requestAnimationFrame(() => (hidden ? showNavbar : hideNavbar).current?.focus({ preventScroll: true }));
-  }
+  // A native fullscreen workspace cannot display controls outside its subtree.
+  const commands = writing && <aside className="compiler-commands" aria-label="Run your Python">
+    <WriteToolbar source={source} pending={pending} onRun={runCurrent}
+      onExitFullscreen={inspectFullscreen ? exitInspectFullscreen : undefined}
+      selection={selection} onSelection={chooseVisuals} onStop={() => {
+        cancelRun();
+        lastRequest.current = documentSource;
+        dispatch({ type: 'error', error: 'Run stopped.' });
+        if (inspectFullRequest.current) exitInspectFullscreen();
+      }} />
+  </aside>;
   const timeline = inspecting && <Timeline compact={inspectFullscreen} playback={playback} speed={prefs.speed}
     onSpeed={speed => setPrefs(old => ({ ...old, speed }))}
     onSeek={index => dispatch({ type: 'seek', index })} onStep={index => dispatch({ type: 'step', index })} onPlay={() => dispatch({ type: 'play' })} />;
 
-  return <div className={'app-shell is-' + (watching ? 'watching' : writing ? 'writing' : mode) + (showNavbarControl ? ' navbar-hidden' : '')}
+  return <div className={'app-shell is-' + (watching ? 'watching' : writing ? 'writing' : mode)}
     style={{ '--dur': Math.min(.65, prefs.speed * .6 / 1000) + 's' } as CSSProperties}>
-    <header className="topbar" id="app-navbar" hidden={inspectFullscreen || navbarHidden} inert={immersed}>
+    <header className="topbar" id="app-navbar" hidden={inspectFullscreen} inert={immersed}>
       <button className="skip-link" type="button" onClick={() => document.querySelector<HTMLElement>('.app-shell main:not([hidden])')?.focus()}>Skip to content</button>
-      <a href="/" className="identity" aria-label="Dryrun home" onClick={follow(() => { setHomeVisit(value => value + 1); openExamples(); })}><span className="brand-icon" aria-hidden="true"><svg viewBox="0 0 36 36" fill="currentColor">
+      <a href="/" className="identity" aria-label="Dryrun home"><span className="brand-icon" aria-hidden="true"><svg viewBox="0 0 36 36" fill="currentColor">
         <path d="M3 8a4 4 0 0 1 6-3.45l17.5 10a4 4 0 0 1 0 6.9L9 31.45A4 4 0 0 1 3 28Z" />
         <path d="M12 13l9 5-9 5Z" fill="var(--surface)"/>
         <path d="M18 4 31 12q7 6 0 12l-13 8" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" fill="none"/>
       </svg></span><span className="brand-name">dryrun<span>.</span></span></a>
-      <nav className="product-nav" aria-label="Dryrun pages">
-        <button type="button" aria-current={mode === 'library' || writing && original && !original.lesson ? 'page' : undefined} onClick={openExamples}><BookOpen /><span>Examples</span></button>
-        <button type="button" aria-current={writing && !original ? 'page' : undefined} onClick={openMyCode} onPointerEnter={warmPythonOnIntent} onFocus={warmPythonOnIntent}><CodeXml /><span>Custom code</span></button>
-        {!(watching || inspecting || writing && replay) && <a href={interview} aria-current={mode === 'interview' || writing && original?.lesson ? 'page' : undefined}
+      {writing ? !inspectFullscreen && commands : <nav className="product-nav" aria-label="Dryrun pages">
+        {(!replay || !(watching || inspecting) || replay.source.key !== myCode) &&
+          <button type="button" aria-current={mode === 'library' ? 'page' : undefined} onClick={openExamples}><BookOpen /><span>Examples</span></button>}
+        <button type="button" onClick={openMyCode} onPointerEnter={warmPythonOnIntent} onFocus={warmPythonOnIntent}><CodeXml /><span>Custom code</span></button>
+        {!(watching || inspecting) && <a href={interview} aria-current={mode === 'interview' ? 'page' : undefined}
           onClick={follow(() => navigate('interview'))}><GraduationCap /><span>Top Interview 150</span></a>}
-        {writing && replay && !replay.steps[0]?.syntax && <button type="button" title="Return to the last replay"
-          onClick={() => navigate('watch', replay.source)}><Activity /><span>Watch last run</span></button>}
         {replay && (inspecting || watching) && <>
           <button type="button" aria-current={inspecting ? 'page' : undefined} onClick={() => { if (!inspecting) inspectMoment(); }}><ListTree /><span>Visualize</span></button>
           {!replay.steps[0]?.syntax && <button type="button" aria-current={watching ? 'page' : undefined} onClick={() => navigate('watch', replay.source)}><Activity /><span>Watch</span></button>}
         </>}
-      </nav>
+      </nav>}
       <div className="top-actions">
+        {writing && original && <>
+          {original.lesson ? <a className="icon-button" href={interview} title="Back to study plan" aria-label="Back to study plan"
+            onClick={follow(() => navigate('interview'))}><GraduationCap /></a> :
+            <button type="button" className="icon-button" title="Examples" aria-label="Examples" onClick={openExamples}><BookOpen /></button>}
+          <button type="button" className="icon-button" title="Custom code" aria-label="Custom code" onClick={openMyCode}><CodeXml /></button>
+        </>}
+        {writing && replay && !replay.steps[0]?.syntax && <button type="button" className="icon-button" title="Watch last run"
+          aria-label="Watch last run" onClick={() => navigate('watch', replay.source)}><Activity /></button>}
         <Shortcuts onOpen={pause} />
         <button type="button" className="icon-button theme-toggle" aria-label="Dark mode" aria-pressed={Boolean(prefs.dark)}
           title={prefs.dark ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={() => setPrefs(old => ({ ...old, dark: !old.dark }))}>{prefs.dark ? <Sun /> : <Moon />}</button>
-        <button ref={hideNavbar} type="button" className="icon-button" aria-label="Hide navbar" title="Hide navbar"
-          aria-controls="app-navbar" aria-expanded={true} onClick={() => setNavbarHidden(true)}><PanelTopClose /></button>
       </div>
     </header>
-    {showNavbarControl && <button ref={showNavbar} type="button" className="icon-button navbar-restore"
-      aria-label="Show navbar" title="Show navbar" aria-controls="app-navbar" aria-expanded={false}
-      onClick={() => setNavbarHidden(false)}><PanelTopOpen /></button>}
 
-    <Library key={homeVisit} active={mode === 'library'} onExample={chooseSample} onWrite={openMyCode} onDemo={openDemo} />
+    <Library active={mode === 'library'} onExample={chooseSample} onWrite={openMyCode} onDemo={openDemo} />
     {(openedInterview || mode === 'interview') && <Suspense fallback={mode === 'interview' ? <p className="library-page" role="status">Loading interview problems…</p> : null}>
       <InterviewCatalog active={mode === 'interview'} onBack={openExamples} onLesson={openCatalogDocument} />
     </Suspense>}
@@ -619,15 +678,8 @@ function App() {
       aria-label={inspectFullscreen ? 'Visualize in full screen' : undefined}
       aria-description={inspectFullscreen ? writing ? 'Use the console if your program requests input. Press Escape to leave.' : 'Use the playback controls below the workspace. Press Escape to leave.' : undefined}>
       <h1 className="sr-only">{writing ? original ? (original.title ?? original.key) + ' in Python' : 'Online Python compiler' : 'Python visualization'}</h1>
-      <div className="workspace-content" role={writing ? 'complementary' : undefined} aria-label={writing ? 'Run your Python' : undefined}>
-      {writing && <WriteToolbar source={source} pending={pending} onRun={runCurrent}
-        onExitFullscreen={inspectFullscreen ? exitInspectFullscreen : undefined}
-        selection={selection} onSelection={chooseVisuals} onStop={() => {
-          cancelRun();
-          lastRequest.current = documentSource;
-          dispatch({ type: 'error', error: 'Run stopped.' });
-          if (inspectFullRequest.current) exitInspectFullscreen();
-        }} />}
+      <div className="workspace-content">
+      {inspectFullscreen && commands}
       <Group key={writing ? 'write' : 'inspect'} className="workspace-group" id={writing ? 'write-split' : 'workspace-split'}
         disabled={mobile} defaultLayout={writing ? writeLayout : horizontal}
         onLayoutChanged={(layout, meta) => {
@@ -665,7 +717,7 @@ function App() {
               ? <StudyNote sample={docKey as ExampleName} /> : undefined}
             elapsed={terminalMatches ? elapsed : undefined} pending={pending} pendingMessage={runMessage}
             terminalOutput={terminalMatches ? terminalOutput : ''} prompt={terminalMatches ? terminalPrompt : null}
-            error={(terminalMatches && playback.error) || issue?.error || (terminalMatches ? consoleResult?.error : undefined) || (sameSource ? replay?.steps.at(-1)?.error ?? '' : '')}
+            error={(terminalMatches && playback.error) || issue?.error || (terminalMatches ? consoleResult?.error : undefined) || (sameSource && !(terminalMatches && consoleResult) ? replay?.steps.at(-1)?.error ?? '' : '')}
             output={terminalMatches && consoleResult ? consoleResult.out : sameSource && !issue && !playback.error ? replay?.steps.at(-1)?.out : undefined} />}
           {inspecting && <div className="inspect-results">
             <div className="visualization-panel" hidden={mobile && activeWorkspaceTab === 'inspect'}>
@@ -768,7 +820,7 @@ class AppBoundary extends Component<{ children: ReactNode }> {
     return this.state.failed ? <main className="boot-page" role="alert">
       <h1>Dryrun couldn’t open this view.</h1>
       <p>Reload to reconnect to the latest version, or return to the examples.</p>
-      <button className="button primary" onClick={() => location.reload()}>Reload</button> <a className="button" href="/">Examples</a>
+      <button className="button primary" onClick={() => location.reload()}>Reload</button> <a className="button" href="/examples/">Examples</a>
     </main> : this.props.children;
   }
 }
@@ -776,8 +828,26 @@ class AppBoundary extends Component<{ children: ReactNode }> {
 const root = createRoot(document.getElementById('root')!);
 const startApp = () => root.render(<AppBoundary><App /></AppBoundary>);
 const studyPath = currentPagePath();
-if (studyPath === roadmap || studyPath === visualizer) {
+function isLanding() {
+  return currentPagePath() === '/' && !/^#(library|interview|write|watch|inspect)(\?|$)/.test(location.hash);
+}
+if (isLanding()) {
+  const dark = !!loadPreferences().dark;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  root.render(<AppBoundary><Landing dark={dark} onIntent={warmPythonOnIntent} onCompiler={() => {
+    history.pushState(null, '', compiler);
+    window.scrollTo(0, 0);
+    void Engine.init();
+    startApp();
+  }} onTheme={value => {
+    document.documentElement.dataset.theme = value ? 'dark' : 'light';
+    saveStored(preferencesKey, { ...loadPreferences(), dark: value });
+  }} /></AppBoundary>);
+} else if (studyPath === roadmap || studyPath === visualizer) {
   document.documentElement.dataset.theme = loadPreferences().dark ? 'dark' : 'light';
   root.render(<StudyPage path={studyPath} />);
 } else if (isInterviewLesson()) void loadInterview().catch(() => {}).finally(startApp);
-else startApp();
+else {
+  if (studyPath === compiler) void Engine.init();
+  startApp();
+}

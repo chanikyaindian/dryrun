@@ -33,6 +33,16 @@ class TracerTests(unittest.TestCase):
         self.assertTrue(step['done'])
         self.assertEqual(result['evs'], [])
 
+    def test_preview_reuses_exact_input_and_finishes_long_programs(self):
+        source = "n = int(input('Count? '))\na = []\nfor i in range(n):\n    a.append(i+1)\nprint(a)"
+        preview = json.loads(asyncio.run(run_trace_async(source, '5', record='preview')))
+        self.assertEqual(preview, json.loads(run_trace(source, '5')))
+        long = "total = 0\nfor i in range(50000):\n    total += i\nprint(total)"
+        result = json.loads(asyncio.run(run_trace_async(long, record='preview')))
+        step, = result['steps']
+        self.assertEqual(step['out'], '1249975000\n')
+        self.assertTrue(step['done'])
+
     def test_compile_error_has_location(self):
         step, = self.trace("break")['steps']
         self.assertIn("outside loop", step['error'])

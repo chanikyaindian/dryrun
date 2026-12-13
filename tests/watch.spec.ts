@@ -302,7 +302,7 @@ while pending:
 });
  
 test('connected components keep visited nodes and saved groups in both playback views', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/examples/');
   await custom(page, `def connected_components(graph):
     visited = set()
     components = []

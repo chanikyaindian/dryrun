@@ -645,7 +645,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
             {replay && <VisualPicker source={replay.source.code} selection={selection} onChange={onSelection} />}
             <label><input type="checkbox" checked={showStack} onChange={onStack} />Call stack</label>
             {!full && replay && !allSteps && <Prediction key={replay.id} replay={replay} index={index} onPause={onPause} onReveal={() => onMove(1)} />}
-            {replay && replay.source.key !== 'my-code' && <a className="button neutral compact" href={replay.source.key.startsWith('interview:') ? '/top-interview-150/' : '/'}
+            {replay && replay.source.key !== 'my-code' && <a className="button neutral compact" href={replay.source.key.startsWith('interview:') ? '/top-interview-150/' : '/examples/'}
               onClick={event => { event.preventDefault(); if (full) leave(); (replay.source.key.startsWith('interview:') ? onInterview : onExamples)(); }}>
               {replay.source.key.startsWith('interview:') ? 'Back to study plan' : 'Back to examples'}</a>}
             <button type="button" className="button neutral compact" onClick={() => { if (full) leave(); onWrite(); }}><CodeXml />Custom code</button>

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, CodeXml, Copy, Download, Search, WrapText } from 'lucide-react';
-import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
+import { Check, CodeXml, Copy, Download, Minus, Plus, Search } from 'lucide-react';
+import { EditorState, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, drawSelection, highlightActiveLineGutter, keymap, lineNumbers, placeholder, type DecorationSet } from '@codemirror/view';
 import { foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, bracketMatching, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
@@ -29,7 +29,7 @@ const decorations = StateField.define<DecorationSet>({
   provide: field => EditorView.decorations.from(field),
 });
 const theme = EditorView.theme({
-  '&': { height: '100%', fontSize: '14px', background: 'var(--editor)', color: '#e5eaff' },
+  '&': { height: '100%', fontSize: 'inherit', background: 'var(--editor)', color: '#e5eaff' },
   '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.72', overflow: 'auto' },
   '.cm-content': { padding: '17px 0', caretColor: '#eff2ff' },
   '.cm-line': { paddingLeft: '12px' },
@@ -47,8 +47,7 @@ const theme = EditorView.theme({
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: '#384d90', color: '#fff' },
   '.cm-completionDetail': { color: '#becafa', fontStyle: 'normal', fontSize: '11px' },
 }, { dark: true });
-const wrapping = new Compartment();
-const wrapKey = 'dryrun.editor.wrap';
+const sizeKey = 'dryrun.editor.fontSize';
 const syntax = HighlightStyle.define([
   { tag: [tags.keyword, tags.operatorKeyword], color: '#beb5ff' },
   { tag: [tags.number, tags.bool, tags.null], color: '#ffe0a1' },
@@ -67,7 +66,10 @@ export function PythonEditor(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const hasDiagnostics = useRef(false);
-  const [wrap, setWrap] = useState(() => readStored<boolean>(wrapKey, false) === true);
+  const [size, setSize] = useState(() => {
+    const saved = readStored<number>(sizeKey, 14);
+    return Number.isInteger(saved) && saved >= 11 && saved <= 26 ? saved : 14;
+  });
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
     if (!feedback) return;
@@ -90,7 +92,7 @@ export function PythonEditor(props: Props) {
           EditorState.tabSize.of(4), indentUnit.of('    '), EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly), placeholder('Paste or type Python code here…'),
           ...(readOnly ? [EditorView.lineWrapping] : [
-            foldGutter(), keymap.of(foldKeymap), wrapping.of(wrap ? EditorView.lineWrapping : []),
+            foldGutter(), keymap.of(foldKeymap),
             highlightActiveLineGutter(), closeBrackets(),
             autocompletion({ maxRenderedOptions: 8, override: pythonCompletions }),
             keymap.of([...closeBracketsKeymap, { key: 'Tab', run: acceptCompletion }, indentWithTab]),
@@ -132,11 +134,11 @@ export function PythonEditor(props: Props) {
     }
   }, [props.step, props.previous]);
 
-  function toggleWrap() {
-    editor.current?.dispatch({ effects: wrapping.reconfigure(wrap ? [] : EditorView.lineWrapping) });
-    saveStored(wrapKey, !wrap);
-    setWrap(!wrap);
-  }
+  useLayoutEffect(() => {
+    editor.current?.requestMeasure();
+    saveStored(sizeKey, size);
+  }, [size]);
+
   async function copy() {
     try { await navigator.clipboard.writeText(props.source); setFeedback('Copied'); }
     catch { setFeedback('Copy failed'); }
@@ -154,15 +156,19 @@ export function PythonEditor(props: Props) {
       <div className="pane-title"><CodeXml /><h2 tabIndex={-1} title={props.title}>{props.title}</h2></div>
       <div className="editor-tools" role="group" aria-label="Editor tools">
         <span className="editor-language">Python 3.13</span>
+        <div className="editor-size" role="group" aria-label="Editor font size">
+          <button type="button" title="Decrease font size" aria-label="Decrease font size" disabled={size <= 11} onClick={() => setSize(size - 1)}><Minus /></button>
+          <button type="button" title="Reset font size" aria-label={'Reset font size, currently ' + size + ' pixels'} onClick={() => setSize(14)}>{size}</button>
+          <button type="button" title="Increase font size" aria-label="Increase font size" disabled={size >= 26} onClick={() => setSize(size + 1)}><Plus /></button>
+        </div>
         <button type="button" className="icon-button" title="Find and replace (Ctrl or Cmd + F)" aria-label="Find and replace"
           onClick={() => { if (editor.current) openSearchPanel(editor.current); }}><Search /></button>
-        <button type="button" className="icon-button" title="Wrap long lines" aria-label="Wrap long lines" aria-pressed={wrap} onClick={toggleWrap}><WrapText /></button>
         <button type="button" className="icon-button" title="Copy Python code" aria-label="Copy Python code" disabled={!props.source} onClick={copy}>
           {feedback === 'Copied' ? <Check /> : <Copy />}</button>
         <button type="button" className="icon-button" title="Download Python file" aria-label="Download Python file" disabled={!props.source} onClick={download}><Download /></button>
         <span className="editor-feedback" role="status">{feedback}</span>
       </div>
     </div>}
-    <div className="python-editor" ref={host} />
+    <div className="python-editor" ref={host} style={{ fontSize: size }} />
   </>;
 }

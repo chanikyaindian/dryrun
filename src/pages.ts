@@ -26,6 +26,7 @@ export const topics: [ExampleName, Group, string][] = [
 export type Mode = 'library' | 'interview' | 'write' | 'watch' | 'inspect';
 export const origin = 'https://dryrun.maaya.tech';
 export const compiler = '/python-compiler/';
+export const library = '/examples/';
 export const roadmap = '/python-dsa/';
 export const visualizer = '/python-visualizer/';
 export const interview = '/top-interview-150/';
@@ -46,8 +47,10 @@ const subject: Partial<Record<ExampleName, string>> = {
   Heap: 'Python Min-Heap Visualizer | Push and Pop with heapq',
 };
 export const pages = [
-  { path: '/', title: 'DSA Visualizer for Python | Interactive Algorithms · Dryrun', heading: 'Learn DSA with Python.',
-    description: 'Visualize data structures and algorithms in Python. Run 18 editable examples, trace arrays, graphs and trees, or practice 150 interview problems in Dryrun.' },
+  { path: '/', title: 'Online Python Compiler & DSA Visualizer · Dryrun', heading: 'See Python in motion.',
+    description: 'Write and run Python online, visualize algorithms line by line and explore data structures. Learn DSA with 18 editable examples and 150 interview walkthroughs.' },
+  { path: library, title: '18 Interactive Python Algorithm Examples · Dryrun', heading: 'Learn DSA with Python.',
+    description: 'Explore 18 Python examples by topic. Edit the code and replay sorting, graph traversal, recursion, backtracking and dynamic programming step by step.' },
   { path: roadmap, title: 'Python DSA Roadmap with 18 Practice Examples · Dryrun', heading: 'Python DSA roadmap',
     description: 'Learn DSA in Python in seven stages, from sorting lists to graph traversal and dynamic programming. Practice with editable code and visual walkthroughs.' },
   { path: visualizer, title: 'Python Code Visualizer | Step-by-Step Execution · Dryrun', heading: 'Python code visualizer',
@@ -72,7 +75,7 @@ export function pageSchema({ path, title, description }: typeof pages[number], l
     isPartOf: { '@type': 'WebSite', name: 'Dryrun', url: origin + '/' },
     ...(code ? { '@type': 'SoftwareSourceCode', programmingLanguage: 'Python', codeSampleType: 'full', text: code }
       : path === roadmap || path === visualizer ? { '@type': 'LearningResource', learningResourceType: path === roadmap ? 'Study guide' : 'Worked example', isAccessibleForFree: true }
-      : path === interview ? { '@type': 'CollectionPage' }
+      : path === interview || path === library ? { '@type': 'CollectionPage' }
       : { '@type': 'WebApplication', applicationCategory: 'EducationalApplication', operatingSystem: 'Any', isAccessibleForFree: true }),
   };
 }
@@ -92,7 +95,7 @@ export function pagePath(key?: string) {
 }
 
 export function routeFor(mode: Mode, key?: string) {
-  if (mode === 'library') return '/';
+  if (mode === 'library') return library;
   if (mode === 'interview') return interview;
   const state = key === 'bubble-demo' ? '?demo=bubble' : '';
   return pagePath(key) + (mode === 'write' && !state ? '' : '#' + mode + state);

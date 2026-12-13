@@ -14,8 +14,8 @@ export const Engine = {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   },
-  reset(worker, unavailable = true) {
-    worker.terminate();
+  reset(worker, unavailable = true, recycle = false) {
+    worker.terminate(recycle);
     if (this.worker !== worker) return;
     this.worker = this.starting = this.cancelStartup = null;
     this.ready = false;
@@ -35,7 +35,7 @@ export const Engine = {
         reject(Error(message));
       };
       const timeout = () => fail('Python took too long to start. Select Run to retry.');
-      let timer = setTimeout(timeout, 35000);
+      let timer = setTimeout(timeout, 70000);
       this.cancelStartup = () => fail('Run stopped.');
       worker.oninitializing = () => {
         // Downloading assets and compiling a fresh runtime are separate phases.
@@ -43,7 +43,7 @@ export const Engine = {
         timer = setTimeout(timeout, worker.downloading ? 55000 : 35000);
         this.badge('Starting Python…');
       };
-      worker.onerror = () => fail('Could not load the Python runtime. Select Run to retry.');
+      worker.onerror = reason => fail(reason || 'The isolated Python runner stopped. Select Run code to retry.');
       worker.onmessage = ({ data }) => {
         if (this.worker !== worker || !data || typeof data !== 'object') return;
         if (data.type === 'ready' && !this.ready && typeof data.version === 'string' && /^\d+\.\d+\.\d+$/.test(data.version)) {
@@ -53,8 +53,9 @@ export const Engine = {
           this.badge('Ready');
           resolve(worker);
         } else if (data.type === 'unavailable') {
-          fail('Could not load the Python runtime. Select Run to retry.');
+          fail('Python could not start in its isolated worker. Check that WebAssembly is available and reload the page.');
         } else if (this.active && this.active.id === data.id) {
+          if (data.type === 'running') this.active.resume();
           if (data.type === 'prompt') this.active.prompt(data.output);
           if (data.type === 'stdout' && typeof data.output === 'string' && data.output.length <= 8100) this.active.onOutput?.(data.output);
           if (data.type === 'result') this.active.finish(null, data.json);
@@ -83,26 +84,48 @@ export const Engine = {
     if (sample && !this.ready) return run(source);
     const task = this.queue.then(async () => {
       if (id !== this.request) return null;
-      const worker = await this.init();
+      // A slow or interrupted prewarm may fail while Run is already waiting.
+      // Retry only startup, never a submitted program or a user cancellation.
+      let worker;
+      try {
+        worker = await this.init();
+      } catch {
+        if (id !== this.request) return null;
+        worker = await this.init();
+      }
       if (id !== this.request) return null;
       const json = await new Promise((resolve, reject) => {
         let timer;
         let remainingTime = 8000;
         let started;
+        let awaitingDelivery = false;
         let remainingInput = 16384;
         const finish = (error, result) => {
           clearTimeout(timer);
           this.active = null;
-          this.reset(worker, false);
+          this.reset(worker, false, outputOnly && !error);
           error ? reject(error) : resolve(result);
         };
+        // Posting to the iframe can queue behind browser work. Charge only
+        // acknowledged execution, with a separate bounded delivery deadline.
+        const deliver = data => {
+          awaitingDelivery = true;
+          timer = setTimeout(() => finish(Error('The Python worker did not accept the request in time.')), 8000);
+          try { worker.postMessage(data); }
+          catch (error) { finish(error); }
+        };
         const resume = () => {
+          if (!awaitingDelivery) return;
+          awaitingDelivery = false;
+          clearTimeout(timer);
           started = performance.now();
           timer = setTimeout(() => finish(Error('Execution stopped after 8 seconds of running.')), remainingTime);
         };
         const prompt = output => {
+          if (started === undefined || awaitingDelivery) return;
           clearTimeout(timer);
           remainingTime = Math.max(0, remainingTime - (performance.now() - started));
+          started = undefined;
           if (!onPrompt || !remainingInput) {
             finish(Error(onPrompt ? 'Terminal input reached its size limit.' : 'Open Custom code and select Run code to enter input.'));
             return;
@@ -113,20 +136,22 @@ export const Engine = {
                 line.length >= remainingInput || /[\r\n]/.test(line)) return false;
             waiting = false;
             remainingInput -= line.length + 1;
-            resume();
-            worker.postMessage({ type: 'stdin', id, line });
+            deliver({ type: 'stdin', id, line });
             return true;
           });
         };
-        resume();
-        this.active = { id, finish, prompt, onOutput };
-        try { worker.postMessage({ id, src: source, outputOnly }); }
-        catch (error) { finish(error); }
+        this.active = { id, finish, prompt, onOutput, resume };
+        deliver({ id, src: source, outputOnly });
       });
       return parseTrace(json);
     });
     this.queue = task.catch(() => {});
     return task;
+  },
+  releaseIdle() {
+    if (this.active) return;
+    if (this.cancelStartup) this.cancelStartup();
+    else if (this.worker) this.reset(this.worker, false);
   },
   stop() {
     this.request++;

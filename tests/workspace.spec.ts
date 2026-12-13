@@ -61,7 +61,7 @@ test('resize the workspace and retain the split without losing the current step'
 test('desktop Watch variables, hidden visualization restore, theme, and Visualize in full screen keep their state', async ({ page }) => {
   await offline(page);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.goto('/examples/');
   await page.getByRole('link', { name: 'BFS with queue', exact: true }).click();
   await writeActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
   const watch = page.locator('.watch-player');
@@ -111,7 +111,7 @@ test('desktop Watch variables, hidden visualization restore, theme, and Visualiz
   await expect(dark).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('the hidden main navbar stays hidden through Visualize fallback fullscreen', async ({ page }) => {
+test('Visualize fallback fullscreen hides the navbar and preserves the current step', async ({ page }) => {
   await offline(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => {
@@ -119,18 +119,11 @@ test('the hidden main navbar stays hidden through Visualize fallback fullscreen'
   });
   await page.goto('/#inspect');
   const nav = page.getByRole('navigation', { name: 'Dryrun pages' });
-  const source = page.getByRole('region', { name: 'Code editor' });
   await expect(nav).toBeVisible();
-  const before = (await source.boundingBox())!.y;
-  await page.getByRole('button', { name: 'Hide navbar' }).click();
-  await expect(nav).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Show navbar' })).toBeFocused();
-  expect((await source.boundingBox())!.y).toBeLessThan(before);
-
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
   await page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' }).click();
   const dialog = page.getByRole('dialog', { name: 'Visualize in full screen' });
-  await expect(page.getByRole('button', { name: 'Show navbar' })).toHaveCount(0);
+  await expect(nav).toBeHidden();
   const play = dialog.getByRole('button', { name: 'Play', exact: true });
   const pause = dialog.getByRole('button', { name: 'Pause', exact: true });
   const track = dialog.getByRole('slider', { name: 'Playback step' });
@@ -148,52 +141,35 @@ test('the hidden main navbar stays hidden through Visualize fallback fullscreen'
   const at = await track.inputValue();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(nav).toBeHidden();
+  await expect(nav).toBeVisible();
   await expect(slider(page)).toHaveValue(at);
 
   await page.reload();
-  await expect(nav).toBeHidden();
+  await expect(nav).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Show navbar' }).click();
   await expect(nav).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test('the main navbar toggle works across Examples, Watch, Visualize and Write', async ({ page }) => {
+test('compiler controls stay in the header and font size persists without editing the draft', async ({ page }) => {
   await offline(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.addInitScript(() => localStorage.setItem('dryrun.workspace.v1', JSON.stringify({ navbarHidden: true })));
+  await page.goto('/python-compiler/');
   const header = page.getByRole('banner');
-  const hide = header.getByRole('button', { name: 'Hide navbar' });
-  const show = page.getByRole('button', { name: 'Show navbar' });
-  await hide.click();
-  await expect(header).toBeHidden();
-  await expect(show).toBeFocused();
-
-  await page.getByRole('link', { name: 'Bubble sort', exact: true }).click();
-  await writeActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
-  await expect(page).toHaveURL(/\/examples\/bubble-sort\/#watch$/);
-  await expect(header).toBeHidden();
-  await openWatchOptions(page);
-  await page.getByRole('button', { name: 'Visualize this step' }).click();
-  await expect(page).toHaveURL(/\/examples\/bubble-sort\/#inspect$/);
-  await expect(header).toBeHidden();
-  await page.getByRole('button', { name: 'Edit a copy' }).click();
-  await expect(page).toHaveURL(/\/python-compiler\/$/);
+  await expect(header.getByRole('button', { name: 'Run code', exact: true })).toBeVisible();
+  await expect(header.getByText(/^(Examples|Custom code|Top Interview 150)$/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Hide navbar|Show navbar|Wrap long lines/ })).toHaveCount(0);
+  const editor = page.getByRole('textbox', { name: 'Python code' });
+  await editor.fill('print(123)');
+  await page.getByRole('button', { name: 'Increase font size' }).click();
+  await expect(editor).toHaveCSS('font-size', '15px');
   await page.reload();
-  await expect(header).toBeHidden();
-
+  await expect(editor).toHaveCSS('font-size', '15px');
+  await expect(editor).toContainText('print(123)');
+  await page.getByRole('button', { name: 'Decrease font size' }).click();
+  await expect(editor).toHaveCSS('font-size', '14px');
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(show).toBeInViewport();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await show.click();
-  await expect(header).toBeVisible();
-  await expect(hide).toBeFocused();
-  await header.getByRole('button', { name: 'Examples', exact: true }).click();
-  await hide.click();
-  await page.getByRole('link', { name: 'Recursion (Fibonacci)', exact: true }).click();
-  await writeActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Fullscreen', exact: true })).toBeInViewport();
+  await expect(header.getByText('Visualize', { exact: true })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
@@ -228,7 +204,7 @@ test('Write can run an edited draft directly in fullscreen Visualize', async ({ 
 test('compact Visualize opens on the visuals and keeps drawing in fullscreen', async ({ page }) => {
   await offline(page);
   await page.setViewportSize({ width: 680, height: 760 });
-  await page.goto('/');
+  await page.goto('/examples/');
   await page.getByRole('link', { name: 'Bubble sort', exact: true }).click();
   await writeActions(page).getByRole('button', { name: 'Visualize in full screen', exact: true }).click();
   const fullscreen = page.getByRole('dialog', { name: 'Visualize in full screen' });
@@ -454,6 +430,8 @@ test('mobile custom runs, retained draft, stale replay, syntax diagnostics', asy
   await expect(page.getByText(/Line 1, column .*SyntaxError/)).toBeVisible({ timeout: 90000 });
   await expect(page.locator('.cm-error-line')).toBeVisible();
   await expect(page.locator('header').getByRole('button', { name: 'Watch last run', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Dryrun home' }).click();
+  await page.getByRole('link', { name: 'Explore examples' }).click();
   await example(page, 'Heap');
   await example(page, 'My code');
   await expect(editor(page)).toContainText('if True print(1)');

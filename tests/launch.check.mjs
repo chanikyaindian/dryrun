@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { test } from 'node:test';
 import { createServer } from 'vite';
 import { parseTrace } from '../js/engine/trace-boundary.js';
@@ -13,7 +14,7 @@ const origin = 'https://dryrun.maaya.tech';
 
 test('published URLs have matching static content, metadata and working internal links', () => {
   const urls = [...read('dist/sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url);
-  assert.equal(new Set(urls).size, Object.keys(SAMPLES).length + 5 + 150);
+  assert.equal(new Set(urls).size, Object.keys(SAMPLES).length + 6 + 150);
   assert.equal(urls.length, new Set(urls).size);
   assert.ok(read('dist/robots.txt').includes(origin + '/sitemap.xml'));
   const titles = new Set(), descriptions = new Set();
@@ -29,21 +30,28 @@ test('published URLs have matching static content, metadata and working internal
     assert.ok(html.includes('Content-Security-Policy'));
     assert.ok(html.includes('<h1>'));
     assert.ok(!html.includes('noindex'));
-    if (pathname.startsWith('/examples/')) {
+    if (pathname.startsWith('/examples/') && pathname !== '/examples/') {
       assert.ok(html.includes('<pre><code>'));
       assert.ok(html.includes('Time and space complexity'));
       assert.ok(html.includes('Try a variation'));
       assert.ok(html.includes('href="/python-dsa/"'));
       assert.ok(Object.values(SAMPLES).includes(schema.text));
     }
-    for (const [, href] of html.matchAll(/<a href="(\/[^"]*)"/g)) {
+    for (const [, href] of html.matchAll(/<a [^>]*?href="(\/[^"]*)"/g)) {
       assert.ok(urls.includes(origin + href.split('#')[0]), href);
     }
     titles.add(html.match(/<title>([^<]+)<\/title>/)[1]);
     descriptions.add(html.match(/name="description" content="([^"]+)"/)[1]);
   }
   const path = read('dist/python-dsa/index.html');
-  for (const url of urls.filter(url => url.includes('/examples/'))) {
+  const landing = read('dist/index.html');
+  const library = read('dist/examples/index.html');
+  assert.ok(landing.includes('Interactive bubble sort demo'));
+  for (const link of ['/python-compiler/', '/examples/', '/top-interview-150/', '/python-dsa/', '/problems/two-sum/']) {
+    assert.ok(landing.includes('href="' + link + '"'), link);
+  }
+  for (const url of urls.filter(url => /\/examples\/.+/.test(url))) {
+    assert.ok(library.includes('href="' + new URL(url).pathname + '"'), url);
     assert.ok(path.includes('href="' + new URL(url).pathname + '"'), url);
   }
   assert.ok(read('dist/python-visualizer/index.html').includes('/examples/binary-search/#inspect'));
@@ -106,6 +114,9 @@ test('routes preserve the document across playback modes and legacy URLs', async
       }
     }
     const route = suffix => parseRoute(new URL(suffix, origin));
+    assert.equal(routeFor('library'), '/examples/');
+    assert.equal(route('/examples/').mode, 'library');
+    assert.equal(route('/#library').mode, 'library');
     assert.equal(route('/#inspect?example=Binary%20search').key, 'Binary search');
     assert.ok(route('/#watch?example=unknown').invalid);
     assert.equal(route('/python-compiler/').mode, 'write');
@@ -115,6 +126,107 @@ test('routes preserve the document across playback modes and legacy URLs', async
     await vite.close();
   }
 });
+
+test('production Python ships verified compressed WASM and a smaller cold download', () => {
+  const assets = readdirSync('dist/assets');
+  const binary = assets.find(file => /^pyodide\.asm-.*\.bin$/.test(file));
+  assert.ok(binary);
+  assert.equal(assets.filter(file => file.endsWith('.wasm')).length, 0);
+  assert.equal(assets.filter(file => file.startsWith('python_stdlib-')).length, 1);
+  const packed = readFileSync('dist/assets/' + binary);
+  const wasm = readFileSync('node_modules/pyodide/pyodide.asm.wasm');
+  assert.deepEqual(gunzipSync(packed), wasm);
+  assert.ok(packed.length < wasm.length * 0.4);
+  const app = assets.filter(file => file.endsWith('.js')).map(file => read('dist/assets/' + file)).join('');
+  assert.ok(app.includes('sha256-' + createHash('sha256').update(packed).digest('base64')));
+});
+
+async function withEngine(check) {
+  const vite = await createServer({
+    configFile: false, server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
+    plugins: [{
+      name: 'test-python-runner',
+      load(id) { if (id.endsWith('/js/engine/python-runner.js')) return 'export const createPythonRunner = () => ({ terminate() {} })'; },
+    }],
+  });
+  try {
+    const { Engine } = await vite.ssrLoadModule('/js/engine/engine.js');
+    await check(Engine);
+  } finally {
+    await vite.close();
+  }
+}
+
+test('Python startup retries once without repeating a submitted or cancelled run', () =>
+  withEngine(async Engine => {
+    const start = async () => {
+      const result = Engine.run('print(123)');
+      await Promise.resolve();
+      return { result, worker: Engine.worker };
+    };
+    const { result, worker } = await start();
+    worker.onerror('Interrupted');
+    await Promise.resolve();
+    const retry = Engine.worker;
+    assert.notEqual(retry, worker);
+    let submissions = 0;
+    retry.postMessage = () => {
+      submissions++;
+      retry.onerror('Stopped after submission');
+    };
+    retry.onmessage({ data: { type: 'ready', version: '3.13.0' } });
+    await assert.rejects(result, /Stopped after submission/);
+    assert.equal(submissions, 1);
+    assert.equal(Engine.worker, null);
+
+    const failed = await start();
+    failed.worker.onerror('First failure');
+    await Promise.resolve();
+    Engine.worker.onerror('Second failure');
+    await assert.rejects(failed.result, /Second failure/);
+    assert.equal(Engine.worker, null);
+
+    const cancelled = await start();
+    Engine.stop();
+    assert.equal(await cancelled.result, null);
+    assert.equal(Engine.worker, null);
+  }));
+
+test('input and dispatch waits are separate from the shared eight-second execution budget', t =>
+  withEngine(async Engine => {
+    let clock = 0;
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    t.mock.method(performance, 'now', () => clock);
+    const advance = ms => { clock += ms; t.mock.timers.tick(ms); };
+    try {
+      let submit;
+      const result = Engine.run('input()', { onPrompt: (_, __, send) => { submit = send; } });
+      await Promise.resolve();
+      const worker = Engine.worker;
+      const emit = type => worker.onmessage({ data: { type, id: Engine.request, version: '3.13.0', output: '' } });
+      worker.postMessage = () => {};
+      emit('ready');
+      await Promise.resolve();
+      advance(6000);
+      emit('running');
+      advance(3000);
+      emit('prompt');
+      advance(60000);
+      assert.equal(submit('5'), true);
+      advance(6000);
+      emit('running');
+      advance(4000);
+      emit('running'); // A duplicate acknowledgment must not reset the clock.
+      advance(999);
+      assert.ok(Engine.active);
+      advance(1);
+      await assert.rejects(result, /8 seconds/);
+      assert.equal(Engine.worker, null);
+    } finally {
+      t.mock.timers.reset();
+      t.mock.restoreAll();
+    }
+  }));
 
 test('the sandbox keeps a matching broker hash, isolated policy and bounded trace frames', () => {
   const runner = read('dist/python-runner.html').replaceAll('\r\n', '\n');

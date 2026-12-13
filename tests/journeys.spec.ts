@@ -4,9 +4,26 @@ import { openWatchOptions } from './watch-helpers';
 
 const runActions = (page: Page) => page.getByRole('complementary', { name: 'Run your Python' });
 
-test('the homepage prepares one sandbox on intent for the first custom run', async ({ page }) => {
-  await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
+test('the landing demo can be stepped and the examples library has its own URL', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
+  const demo = page.getByRole('region', { name: 'Interactive bubble sort demo' });
+  await expect(demo.getByRole('button', { name: 'Play demo' })).toBeVisible();
+  await expect(demo).toContainText('Compare 8 and 4');
+  await demo.getByRole('button', { name: 'Next step' }).click();
+  await expect(demo).toContainText('Swap 8 and 4');
+  await page.getByRole('link', { name: 'Explore examples' }).click();
+  await expect(page).toHaveURL(/\/examples\/$/);
+  await expect(page.getByRole('searchbox', { name: 'Filter examples' })).toBeVisible();
+  await page.getByRole('link', { name: 'Dryrun home' }).click();
+  await expect(demo).toBeVisible();
+  await page.getByRole('link', { name: 'Start coding' }).click();
+  await expect(page).toHaveURL(/\/python-compiler\/$/);
+});
+
+test('the example library prepares one sandbox on intent for the first custom run', async ({ page }) => {
+  await page.route('https://cdn.jsdelivr.net/**', route => route.abort());
+  await page.goto('/examples/');
   await expect(page.getByRole('heading', { name: 'Learn DSA with Python.' })).toBeVisible();
   const runner = page.locator('iframe[title="Isolated Python runtime"]');
   await expect(runner).toHaveCount(0);
@@ -21,8 +38,27 @@ test('the homepage prepares one sandbox on intent for the first custom run', asy
   await expect(page.getByRole('region', { name: 'Output', exact: true })).toContainText('First run ready', { timeout: 90000 });
 });
 
+test('a stalled first broker recovers once and consecutive submissions isolate Python globals', async ({ page }) => {
+  let frames = 0;
+  await page.route(/\/python-runner\.html(?:\?.*)?$/, route => {
+    if (++frames === 1) return route.fulfill({ contentType: 'text/html', body: '<title>Silent sandbox</title>' });
+    return route.continue();
+  });
+  await page.goto('/python-compiler/');
+  const editor = page.getByRole('textbox', { name: 'Python code' });
+  const run = runActions(page).getByRole('button', { name: 'Run code', exact: true });
+  const output = page.getByRole('region', { name: 'Output', exact: true });
+  await editor.fill('import random\nrandom.dryrun_probe = 51\nprint(random.dryrun_probe)');
+  await run.click();
+  await expect(output.locator('pre')).toHaveText('51', { timeout: 90000 });
+  await editor.fill('import random\nprint(hasattr(random, "dryrun_probe"))');
+  await run.click();
+  await expect(output.locator('pre')).toHaveText('False');
+  expect(frames).toBe(2);
+});
+
 test('stopping Python startup frees the console to retry in a fresh sandbox', async ({ page }) => {
-  await page.route('**/python-runner.html', route => route.fulfill({
+  await page.route(/\/python-runner\.html(?:\?.*)?$/, route => route.fulfill({
     contentType: 'text/html', body: '<title>Sandbox that does not respond</title>',
   }), { times: 1 });
   await page.goto('/#write');
@@ -40,7 +76,7 @@ test('Data Saver defers Python downloads until Custom code opens', async ({ page
   let requests = 0;
   await page.route(pythonAssets, route => { requests++; return route.abort(); });
   await page.clock.install();
-  await page.goto('/');
+  await page.goto('/examples/');
   const custom = page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Custom code' });
   await custom.hover();
   await page.clock.runFor(3000);
@@ -50,7 +86,7 @@ test('Data Saver defers Python downloads until Custom code opens', async ({ page
 });
 
 test('library keyboard search opens one match and preserves the chosen layout', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/examples/');
   await page.getByRole('button', { name: 'List view' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
@@ -69,7 +105,7 @@ test('library keyboard search opens one match and preserves the chosen layout', 
 
 test('the example catalog filters by topic and browser Back restores the search', async ({ page }) => {
   await page.context().route(pythonAssets, route => route.abort());
-  await page.goto('/');
+  await page.goto('/examples/');
   await expect(page.getByRole('heading', { name: 'Learn DSA with Python.' })).toBeVisible();
   await page.getByRole('button', { name: 'Graphs and trees', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Filter examples' }).fill('queue');
@@ -126,10 +162,11 @@ test('Custom code shows output and orders its run actions and protects the draft
   const commands = actions.locator('.write-toolbar button');
   await expect(commands).toHaveText(['Run code', 'Visualize', 'Watch', 'Visualize in full screen']);
   for (const action of await commands.all()) await expect(action).toBeDisabled();
-  await expect(page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button')).toHaveText(['Examples', 'Custom code']);
+  await expect(page.getByRole('banner').getByRole('complementary', { name: 'Run your Python' })).toBeVisible();
   await editor.fill('print("draft")');
   await expect(actions.getByRole('button', { name: 'Visualize', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Examples', exact: true }).click();
+  await page.getByRole('link', { name: 'Dryrun home' }).click();
+  await page.getByRole('link', { name: 'Explore examples' }).click();
   await page.getByRole('button', { name: 'Open Bubble sort code' }).click();
   await expect(page).toHaveURL(/\/examples\/bubble-sort\/$/);
   await expect(editor).toContainText('arr = [5, 2, 9, 1, 6]');
@@ -147,19 +184,20 @@ test('Custom code shows output and orders its run actions and protects the draft
   await expect(editor).toContainText('arr = [5, 2, 9, 1, 6]');
   await page.reload();
   await expect(editor).toContainText('arr = [5, 2, 9, 1, 6]');
-  await page.getByRole('button', { name: 'Examples', exact: true }).click();
+  await page.getByRole('link', { name: 'Dryrun home' }).click();
+  await page.getByRole('link', { name: 'Explore examples' }).click();
   await page.getByRole('button', { name: 'Open Bubble sort code' }).click();
   await editor.fill('print("edited example")');
   await page.reload();
   await expect(editor).toHaveText('print("edited example")');
-  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Custom code', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Custom code', exact: true }).click();
   await expect(editor).toContainText('arr = [5, 2, 9, 1, 6]');
 });
 
 test('compact Watch opens the matching window in Visualize and keeps the return path', async ({ page }) => {
   await page.setViewportSize({ width: 680, height: 760 });
   await page.context().route(pythonAssets, route => route.abort());
-  await page.goto('/');
+  await page.goto('/examples/');
   await page.getByRole('link', { name: 'Sliding window', exact: true }).click();
   await runActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
   await page.getByRole('button', { name: 'Next event' }).click();
@@ -254,12 +292,7 @@ print(total)`);
   await expect(output.locator('pre')).toHaveText('Add two numbers\nFirst: 3\nSecond: 4\n7');
   await expect(stdin).toBeHidden();
   await runActions(page).getByRole('button', { name: 'Watch', exact: true }).click();
-  await expect(stdin).toBeFocused({ timeout: 90000 });
-  await stdin.fill('3');
-  await stdin.press('Enter');
-  await expect(output.locator('pre')).toContainText('Second:');
-  await stdin.fill('4');
-  await stdin.press('Enter');
+  await expect(stdin).toHaveCount(0);
   const watch = page.getByRole('main', { name: 'Algorithm player' });
   await expect(watch).toBeVisible({ timeout: 90000 });
   await watch.getByRole('slider').press('End');

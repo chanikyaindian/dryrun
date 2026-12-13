@@ -57,7 +57,7 @@ test('the study plan keeps filters and restores the lesson button after Visualiz
   const original = interviewLessons['minimum-size-subarray-sum'].code;
   await expect(editor).toContainText(original.split('\n')[0]);
   await editor.fill(original + '\n# My notes');
-  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Custom code' }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Custom code' }).click();
   await expect(page).toHaveURL(/\/python-compiler\/$/);
   await expect(editor).not.toContainText('# My notes');
   await page.goBack();

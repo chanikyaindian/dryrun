@@ -77,7 +77,7 @@ export function currentLine(step?: Step, previous?: Step) {
 
 export type Preferences = {
   speed: number; explicitStack?: boolean; watchVariables?: boolean; dark?: boolean;
-  navbarHidden?: boolean; watchSteps?: boolean; inspectFullscreenVariables?: boolean;
+  watchSteps?: boolean; inspectFullscreenVariables?: boolean;
 };
 export function readStored<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
@@ -92,7 +92,6 @@ export function loadPreferences(): Preferences {
   return {
     explicitStack: saved.explicitStack === true,
     watchVariables: saved.watchVariables === true || saved.watchFullscreenVariables === true, dark: saved.dark === true,
-    navbarHidden: saved.navbarHidden === true,
     watchSteps: typeof saved.watchSteps === 'boolean' ? saved.watchSteps : undefined,
     inspectFullscreenVariables: saved.inspectFullscreenVariables === true,
     speed: [1000, 560, 240].includes(saved.speed ?? 0) ? saved.speed! : 560,

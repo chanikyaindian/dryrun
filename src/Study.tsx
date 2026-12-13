@@ -31,9 +31,8 @@ export function StudyNote({ sample }: { sample?: ExampleName }) {
       <details><summary>Do I need to install Python?</summary>
         <p>No. Dryrun loads Python in your browser on the first run. Use small examples for replay because long traces have execution limits.</p>
       </details>
-      <p>Try <a href={examplePath('Binary search')}>binary search</a> or <a href={examplePath('Recursion (Fibonacci)')}>recursive Fibonacci</a>.</p>
     </>}
-    <StudyLinks />
+    {lesson && <StudyLinks />}
   </section>;
 }
 
@@ -82,7 +81,7 @@ function TraceGuide() {
 export function StudyPage({ path }: { path: string }) {
   return <main className="study-page">
     <nav aria-label="Study navigation"><a className="identity" href="/"><img src="/dryrun.svg" alt="" width="32" height="32" /><span className="brand-name">dryrun<span>.</span></span></a>
-      <a href={compiler}>Python compiler</a><a href="/">Examples</a></nav>
+      <a href={compiler}>Python compiler</a><a href="/examples/">Examples</a></nav>
     <article>
       <h1>{path === roadmap ? 'Python DSA roadmap' : 'Python code visualizer'}</h1>
       {path === visualizer ? <TraceGuide /> : <>

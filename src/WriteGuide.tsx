@@ -61,7 +61,7 @@ export function WriteConsole({ study, keepStudy, elapsed, pending, pendingMessag
     <div className="terminal-heading">
       <h2 id="write-output-heading"><Terminal aria-hidden="true" />Console</h2>
       <div className="terminal-tools">
-        {!pending && !error && elapsed !== undefined && <span className="elapsed" title="Total time, including startup and any input waits">{elapsed < 1000 ? elapsed + ' ms' : (elapsed / 1000).toFixed(2) + ' s'}</span>}
+        {!pending && !error && elapsed !== undefined && <span className="elapsed" title="Time including Python startup, excluding waits for input">{elapsed < 1000 ? elapsed + ' ms' : (elapsed / 1000).toFixed(2) + ' s'}</span>}
         <span className="console-status" role="status" data-pending={pending}>
           {copyStatus || (pending ? pendingMessage : error ? error === 'Run stopped.' ? 'Stopped' : 'Error' : output !== undefined ? 'Finished' : 'Ready')}
         </span>

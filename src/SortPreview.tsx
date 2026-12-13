@@ -1,5 +1,6 @@
 import { ArrowUpRight, Pause, Play, RotateCcw, StepBack, StepForward } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { SAMPLES } from '../js/samples.js';
 
 // A short, deterministic example. Keep each value keyed through swaps so the
 // same column travels between positions even when the user reverses a step.
@@ -17,8 +18,9 @@ function bubbleFrames(values: number[]) {
   }
   return [...frames, { values, pair: -2, action: 'Array sorted' }];
 }
-export const demoValues = [3, 5, 8, 4, 7, 2, 6];
-const frames = bubbleFrames([...demoValues]);
+const demoValues = [3, 5, 8, 4, 7, 2, 6];
+export const demoCode = SAMPLES['Bubble sort'].replace(/^arr = .+/, 'arr = [' + demoValues.join(', ') + ']');
+export const frames = bubbleFrames([...demoValues]);
 const last = frames.length - 1;
 
 export function SortPreview({ active, onOpen }: { active: boolean; onOpen: () => void }) {

@@ -1,9 +1,12 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UC//IiCLSRYx/tw+h2XYrv78J35/kBSV2haOZ9jDuQo=' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-lihvyuiWi9HlywBLpJjqqdVkkAelqT+FTlIakuvHQIQ=' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex,nofollow">
 <title>Dryrun Python runner</title>
 <script>
+// Retain only trusted boot assets across console runs. Each connection
+// accepts one submission and terminates its worker before allowing another.
+let boot;
 window.addEventListener('message', function connect(event) {
   if (window.parent === window || event.source !== window.parent || event.origin !== location.origin || event.data !== 'dryrun-init' || event.ports.length !== 1) return;
   window.removeEventListener('message', connect);
@@ -30,7 +33,8 @@ window.addEventListener('message', function connect(event) {
       }
       return;
     }
-    const { script, ...assets } = data;
+    const reuse = data.type === 'restart' && boot;
+    const { script, ...assets } = reuse || data;
     if (typeof script !== 'string' || ![assets.wasm, assets.stdlib, assets.lock].every(asset => asset instanceof ArrayBuffer)) {
       port.postMessage({ type: 'unavailable' });
       return;
@@ -48,11 +52,16 @@ window.addEventListener('message', function connect(event) {
       if (!ready && data?.type === 'ready' && typeof data.version === 'string' && /^\d+\.\d+\.\d+$/.test(data.version)) {
         ready = true;
         const snapshot = data.snapshot instanceof ArrayBuffer && data.snapshot.byteLength <= 32 * 1024 * 1024 ? data.snapshot : undefined;
-        port.postMessage({ type: 'ready', version: data.version, snapshot }, snapshot ? [snapshot] : []);
+        boot = { script, ...assets, snapshot: snapshot || assets.snapshot, module: data.compiled || assets.module };
+        port.postMessage({ type: 'ready', version: data.version, snapshot });
       } else if (data?.type === 'unavailable') {
         if (!ready) { worker.terminate(); worker = undefined; }
         port.postMessage({ type: 'unavailable' });
       } else if (requestId !== undefined && data?.id === requestId) {
+        if (data.type === 'running') {
+          port.postMessage({ type: 'running', id: requestId });
+          return;
+        }
         if (data.type === 'stdout' && typeof data.output === 'string' && data.output.length <= 8100) {
           port.postMessage({ type: 'stdout', id: requestId, output: data.output });
           return;
@@ -63,6 +72,8 @@ window.addEventListener('message', function connect(event) {
           return;
         }
         worker.terminate();
+        worker.onmessage = worker.onerror = null;
+        window.addEventListener('message', connect);
         if (data.type === 'result' && typeof data.json === 'string' && data.json.length <= 24 * 1024 * 1024) {
           port.postMessage({ type: 'result', id: requestId, json: data.json });
         } else {
@@ -76,10 +87,15 @@ window.addEventListener('message', function connect(event) {
       if (!ready) { worker.terminate(); worker = undefined; }
       port.postMessage({ type: 'unavailable' });
     };
-    const transfer = [assets.wasm, assets.stdlib, assets.lock];
-    if (assets.snapshot instanceof ArrayBuffer) transfer.push(assets.snapshot);
-    worker.postMessage(assets, transfer);
+    try {
+      worker.postMessage(assets.module ? { ...assets, wasm: new ArrayBuffer(0) } : assets);
+    } catch {
+      worker.postMessage({ ...assets, module: undefined });
+    }
   };
   port.postMessage({ type: 'connected' });
 });
+// The document can accept a port as soon as this script is installed. A
+// delayed iframe load event must not hold up an already-ready broker.
+if (window.parent !== window) window.parent.postMessage('dryrun-broker-ready', location.origin);
 </script>

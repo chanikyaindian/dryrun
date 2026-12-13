@@ -83,7 +83,7 @@ test('the app has security headers and the sandbox blocks network and origin sto
 
 test('custom runs use a fresh sandbox and render hostile class names as text', async ({ page }) => {
   test.setTimeout(190000);
-  await page.goto('/');
+  await page.goto('/examples/');
   await inspectOutput(page, `import random
 random.dryrun_probe = True
 Thing = type('<img src=x onerror=alert(1)>', (), {})
@@ -108,7 +108,7 @@ test('the app rejects a tampered Python runtime download', async ({ page }) => {
   await page.goto('/#write');
   await page.getByRole('textbox', { name: 'Python code' }).fill('print(123)');
   await page.getByRole('button', { name: 'Run code', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Output', exact: true })).toContainText('Could not load the Python runtime.', { timeout: 35000 });
+  await expect(page.getByRole('region', { name: 'Output', exact: true })).toContainText('Could not download or verify Python.', { timeout: 35000 });
   await expect(page.locator('iframe[title="Isolated Python runtime"]')).toHaveCount(0);
 });
 

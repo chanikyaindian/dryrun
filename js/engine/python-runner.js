@@ -1,35 +1,89 @@
+import bundled from 'virtual:dryrun-wasm';
 import workerSource from './py-worker.js?raw';
 import tracerUrl from '../../py/tracer.py?url&no-inline';
 import loaderUrl from 'pyodide/pyodide.js?url&no-inline';
 import asmUrl from 'pyodide/pyodide.asm.js?url&no-inline';
-import wasmUrl from 'pyodide/pyodide.asm.wasm?url&no-inline';
-import stdlibUrl from 'pyodide/python_stdlib.zip?url&no-inline';
 import lockUrl from 'pyodide/pyodide-lock.json?url&no-inline';
 
 const files = [
   [loaderUrl, 'sha256-f4MqNQJAJj2ZRqnDyHf3vNq2w31txl9yzTvlkF3KYt0=', false],
   [asmUrl, 'sha256-NWxC9p4WlTl+nYZwvTwuZ4JIzeduGL2uFzHoSFN7R9c=', false],
-  [wasmUrl, 'sha256-VDCaWiz9dXsfD9vJCTySUD97NBUAEQMp2TJIcYORJxg=', true],
-  [stdlibUrl, 'sha256-gx/R5TUIS5cvh8ajUnXePSNu/VFm9ed86JSXcQY15zw=', true],
+  bundled.wasm,
+  bundled.stdlib,
   [lockUrl, 'sha256-FNLC26EBJ3mZ4XE15lPY8VOJrRQ39T6uITvww83/cj0=', true],
   [tracerUrl, undefined, false],
 ];
 let loading;
 let assetsReady = false;
 let cleanSnapshot;
+let refreshFrame = false;
+let idleFrame;
+let idleTimer;
+function dropIdleFrame() {
+  idleFrame?.remove();
+  idleFrame = undefined;
+}
 
+// The image is created before submission in a network-denied, single-use
+// worker. Never cache a program, its input, or a snapshot taken after a run.
+const imageKey = new URL(tracerUrl, document.baseURI);
+imageKey.searchParams.set('image', '1-' + bundled.wasm[0] + '-' + bundled.stdlib[0]);
+const imageStore = 'dryrun-clean-python-v1';
+async function readImage() {
+  try {
+    const response = await caches.match(imageKey.href, { cacheName: imageStore });
+    if (response && Number(response.headers.get('Content-Length')) <= 32 * 1024 * 1024) {
+      const image = await response.arrayBuffer();
+      if (image.byteLength && image.byteLength <= 32 * 1024 * 1024) return image;
+    }
+  } catch { /* Storage is optional in private browsing. */ }
+}
+async function saveImage(snapshot) {
+  try {
+    const store = await caches.open(imageStore);
+    for (const key of await store.keys()) {
+      if (key.url !== imageKey.href) await store.delete(key);
+    }
+    await store.put(imageKey.href, new Response(snapshot, { headers: { 'Content-Length': String(snapshot.byteLength) } }));
+  } catch { /* A storage quota must never block execution. */ }
+}
+let imageRead;
+function loadImage() {
+  if (!import.meta.env.PROD || !globalThis.isSecureContext) return;
+  imageRead ??= readImage().then(image => { cleanSnapshot ??= image; });
+  return Promise.race([imageRead, new Promise(resolve => setTimeout(resolve, 350))]);
+}
+
+// Bypass a stale response on retry without re-downloading healthy cached assets.
+const failedDownloads = new Set();
 async function load(url, hash, binary, signal) {
-  const response = await fetch(url, {
-    integrity: hash, credentials: 'omit', redirect: 'error', signal,
-  });
-  if (!response.ok) throw Error('Python asset unavailable');
-  return binary ? response.arrayBuffer() : response.text();
+  try {
+    const response = await fetch(url, {
+      integrity: hash, credentials: 'omit', redirect: 'error', signal,
+      cache: failedDownloads.has(url) ? 'reload' : 'default',
+    });
+    if (!response.ok) throw Error('A Python file is unavailable (HTTP ' + response.status + '). Reload the page to get the latest version.');
+    let data;
+    if (bundled.compressed && url === bundled.wasm[0]) {
+      if (typeof DecompressionStream === 'function') {
+        data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      } else {
+        const { gunzipSync } = await import('fflate');
+        data = gunzipSync(new Uint8Array(await response.arrayBuffer())).buffer;
+      }
+    } else data = await (binary ? response.arrayBuffer() : response.text());
+    failedDownloads.delete(url);
+    return data;
+  } catch (error) {
+    if (!signal.aborted) failedDownloads.add(url);
+    throw error;
+  }
 }
 
 function runtimeAssets() {
   if (loading) return loading;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
+  const timeout = setTimeout(() => controller.abort(), 60000);
   loading = Promise.all(files.map(([url, hash, binary]) => load(url, hash, binary, controller.signal)))
     .then(([loader, asm, wasm, stdlib, lock, tracer]) => {
       assetsReady = true;
@@ -37,18 +91,31 @@ function runtimeAssets() {
     }).catch(error => {
       controller.abort();
       loading = undefined;
+      if (error.name === 'AbortError') throw Error('The Python download timed out. Check your connection and select Run code.');
+      if (error instanceof TypeError) throw Error('Could not download or verify Python. Check your connection and reload the page.');
       throw error;
     }).finally(() => clearTimeout(timeout));
   return loading;
 }
 
-export function createPythonRunner() {
+function sandbox() {
   const frame = document.createElement('iframe');
   frame.hidden = true;
   frame.title = 'Isolated Python runtime';
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.referrerPolicy = 'no-referrer';
-  frame.src = new URL(import.meta.env.BASE_URL + 'python-runner.html', document.baseURI).href;
+  const url = new URL(import.meta.env.BASE_URL + 'python-runner.html', document.baseURI);
+  url.searchParams.set('v', '2');
+  if (refreshFrame) url.searchParams.set('retry', String(Date.now()));
+  frame.src = url.href;
+  return frame;
+}
+
+export function createPythonRunner() {
+  clearTimeout(idleTimer);
+  const reuse = idleFrame?.isConnected;
+  const frame = reuse ? idleFrame : sandbox();
+  idleFrame = undefined;
 
   const { port1, port2 } = new MessageChannel();
   let terminated = false;
@@ -60,47 +127,78 @@ export function createPythonRunner() {
     oninitializing: null,
     downloading: !assetsReady,
     postMessage(data) { port1.postMessage(data); },
-    terminate() {
+    terminate(recycle = false) {
       terminated = true;
       closeConnection?.();
       port1.close();
       port2.close();
-      frame.remove();
+      frame.onerror = null;
+      if (recycle) {
+        idleFrame = frame;
+        idleTimer = setTimeout(dropIdleFrame, 30000);
+      } else frame.remove();
     },
   };
 
   port1.onmessageerror = () => runner.onerror?.();
   frame.onerror = () => runner.onerror?.();
   const connected = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('Python sandbox did not respond')), 8000);
-    closeConnection = () => {
+    // The engine already bounds navigation and asset loading. A frame that
+    // hasn't loaded cannot acknowledge the port yet.
+    let timer;
+    let sent = false;
+    function connect() {
+      if (sent || terminated) return;
+      sent = true;
+      try {
+        frame.contentWindow.postMessage('dryrun-init', '*', [port2]);
+        timer = setTimeout(fail, refreshFrame ? 12000 : 5000);
+      } catch {
+        fail();
+      }
+    }
+    function onReady(event) {
+      if (event.source === frame.contentWindow && event.data === 'dryrun-broker-ready') connect();
+    }
+    function cleanup() {
       clearTimeout(timer);
+      window.removeEventListener('message', onReady);
+      frame.removeEventListener('load', connect);
+    }
+    function fail() {
+      cleanup();
+      refreshFrame = true;
+      reject(Error('Python could not connect to its sandbox. Close unused tabs and retry. If it persists, check this site’s browser permissions.'));
+    }
+    closeConnection = () => {
+      cleanup();
       reject(Error('Python sandbox closed'));
     };
     port1.onmessage = event => {
       if (event.data?.type !== 'connected') return;
-      clearTimeout(timer);
+      cleanup();
+      refreshFrame = false;
       closeConnection = undefined;
       resolve();
     };
-    frame.addEventListener('load', () => {
-      if (terminated) return;
-      try {
-        frame.contentWindow.postMessage('dryrun-init', '*', [port2]);
-      } catch {
-        runner.onerror?.();
-      }
-    }, { once: true });
-    document.body.append(frame);
+    if (reuse) connect();
+    else {
+      window.addEventListener('message', onReady);
+      frame.addEventListener('load', connect, { once: true });
+      document.body.append(frame);
+    }
   });
-  Promise.all([runtimeAssets(), connected]).then(([assets]) => {
+  Promise.all([runtimeAssets(), connected, loadImage()]).then(([assets]) => {
     if (terminated) return;
     runner.oninitializing?.();
     bootSnapshot = cleanSnapshot;
     port1.onmessage = message => {
       if (message.data?.type === 'ready') {
         bootSnapshot = undefined;
-        if (message.data.snapshot instanceof ArrayBuffer) cleanSnapshot = message.data.snapshot;
+        if (message.data.snapshot instanceof ArrayBuffer && message.data.snapshot.byteLength <= 32 * 1024 * 1024) {
+          cleanSnapshot = message.data.snapshot;
+          if (import.meta.env.PROD) void saveImage(cleanSnapshot);
+        }
       } else if (message.data?.type === 'unavailable' && bootSnapshot) {
         if (cleanSnapshot === bootSnapshot) cleanSnapshot = undefined;
         bootSnapshot = undefined;
@@ -109,9 +207,9 @@ export function createPythonRunner() {
       }
       runner.onmessage?.(message);
     };
-    port1.postMessage({ ...assets, snapshot: bootSnapshot });
-  }).catch(() => {
-    if (!terminated) runner.onerror?.();
+    port1.postMessage(reuse ? { type: 'restart' } : { ...assets, snapshot: bootSnapshot });
+  }).catch(error => {
+    if (!terminated) runner.onerror?.(error.message);
   });
 
   return runner;
