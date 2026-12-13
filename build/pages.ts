@@ -1,3 +1,5 @@
+import { Course } from '../src/Course.tsx';
+import { coursePages, courseSchema } from '../src/curriculum.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
@@ -18,7 +20,7 @@ export function buildPages(out: string) {
   const links = topics.map(([name, group, summary]) =>
     `<li><a href="${examplePath(name)}">${escape(name)}</a> · ${escape(group)}<p>${escape(summary)}</p></li>`).join('');
   const nav = `<nav><a href="/">Dryrun</a> · <a href="${library}">Examples</a> · <a href="${compiler}">Python compiler</a> · <a href="${interview}">Top Interview 150</a></nav>`;
-  const published = [...pages, ...problems.map(problem => problem.page)];
+  const published = [...pages, ...coursePages, ...problems.map(problem => problem.page)];
   for (const { path, title, heading, description } of published) {
     const url = origin + path;
     const sample = examples.get(path);
@@ -29,14 +31,15 @@ export function buildPages(out: string) {
       path === interview ? '<ol>' + problems.map(({ page, title, difficulty, topic }) =>
         `<li><a href="${page.path}">${escape(title)}</a> · ${escape(topic)} · ${difficulty}</li>`).join('') + '</ol>' :
       path === library ? '<h2>Python algorithm examples</h2><ul>' + links + '</ul>' : '';
-    const guide = path === roadmap || path === visualizer;
+    const course = path.startsWith(roadmap);
     const extra = sample || path === compiler ? renderToStaticMarkup(createElement(StudyNote, { sample }))
       : path === library ? renderToStaticMarkup(createElement(HomeStudy)) : '';
     const body = path === '/' ? renderToStaticMarkup(createElement(Landing)) :
-      guide ? renderToStaticMarkup(createElement(StudyPage, { path })) :
+      course ? renderToStaticMarkup(createElement(Course, { path })) :
+      path === visualizer ? renderToStaticMarkup(createElement(StudyPage)) :
       `<main class="boot-page">${nav}<h1>${escape(heading)}</h1>${problem ? '' : '<p>' + escape(description) + '</p>'}
       <noscript>Enable JavaScript to run Python or play an animation.</noscript>${content}${extra}</main>`;
-    const data = pageSchema({ path, title, heading, description }, problem?.code);
+    const data = { ...pageSchema({ path, title, heading, description }, problem?.code), ...(course ? courseSchema(path) : {}) };
     const head = `<title>${escape(title)}</title>
     <meta name="description" content="${escape(description)}">
     <link rel="canonical" href="${url}">

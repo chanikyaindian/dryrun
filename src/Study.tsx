@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { applyTheme, ThemeButton } from './ThemeButton';
-import { loadPreferences, preferencesKey, readStored, saveStored } from './workspace';
-import { compiler, examplePath, interview, problemPath, roadmap, visualizer, type ExampleName } from './pages.ts';
+import { loadPreferences, preferencesKey, saveStored } from './workspace';
+import { compiler, examplePath, interview, roadmap, visualizer, type ExampleName } from './pages.ts';
 import { lessons } from './lessons.ts';
 
 export function StudyLinks() {
@@ -47,16 +47,6 @@ export function HomeStudy() {
   </section>;
 }
 
-const stages: [string, string, ExampleName[]][] = [
-  ['Lists and sorting', 'Keep track of the sorted part of a list. Count the shifts and swaps on nearly sorted input.', ['Bubble sort', 'Insertion sort', 'Intervals']],
-  ['Search and hashing', 'Compare halving a sorted range with looking up a missing value in a dictionary. Which approach works without sorting?', ['Binary search', 'Two Sum (dict)']],
-  ['Windows and stacks', 'Look for work you can reuse. Keep a running sum for a fixed window or save unresolved indices on a stack.', ['Sliding window', 'Monotonic stack']],
-  ['Recursion and backtracking', 'Draw the calls for a small input. Pause when a call returns and identify the choice that gets undone.', ['Recursion (Fibonacci)', 'Subsets (backtracking)', 'Permutations']],
-  ['Links, trees and priority queues', 'Follow a reference as it changes. Compare a tree ordered by key with a heap ordered by priority.', ['Linked list reverse', 'Binary search tree', 'Trie', 'Heap']],
-  ['Graph traversal', 'Write the queue after each visit. Check why two paths to the same vertex still produce just one visit.', ['BFS with queue']],
-  ['Dynamic programming', 'Define what a single cell means before filling a table. Then see when a single running value is enough.', ['Grid DP', 'Knapsack', 'Kadane']],
-];
-
 function TraceGuide() {
   return <>
     <p>A Python code visualizer shows the line that ran and the values it changed. In Dryrun, you can step backwards, inspect variables and follow recursive calls in a call tree.</p>
@@ -81,71 +71,7 @@ function TraceGuide() {
   </>;
 }
 
-const checkpoints = [
-  ['Can you merge two overlapping ranges after sorting by start time?', 'Merge Intervals', 'merge-intervals'],
-  ['Why should you check for the complement before storing the current index?', 'Two Sum', 'two-sum'],
-  ['What must be at the top of the stack when you read a closing bracket?', 'Valid Parentheses', 'valid-parentheses'],
-  ['Which choice do you undo before exploring the next branch?', 'Permutations', 'permutations'],
-  ['How does the height of a node depend on its two children?', 'Maximum Depth of Binary Tree', 'maximum-depth-of-binary-tree'],
-  ['When should you mark a cell visited to avoid adding it to the queue twice?', 'Number of Islands', 'number-of-islands'],
-  ['Which two neighbors can contribute to the cheapest path to a cell?', 'Minimum Path Sum', 'minimum-path-sum'],
-];
-const progressKey = 'dryrun.roadmap.completed';
-
-function Roadmap() {
-  const [completed, setCompleted] = useState<string[]>([]);
-  useEffect(() => {
-    const stored = readStored<string[]>(progressKey, []);
-    if (Array.isArray(stored)) setCompleted(stages.map(([title]) => title).filter(title => stored.includes(title)));
-  }, []);
-  const next = stages.findIndex(([title]) => !completed.includes(title));
-  return <>
-    <p>Learn data structures and algorithms in Python in seven stages. Start with loops, conditions and functions, then trace 18 editable examples from sorting to dynamic programming.</p>
-    <div className="study-actions">
-      <a className="button primary" href={next < 0 ? interview : completed.length ? '#stage-' + (next + 1) : examplePath('Bubble sort') + '#watch'}>
-        {next < 0 ? 'Practice interview problems' : completed.length ? 'Continue with ' + stages[next][0].toLowerCase() : 'Watch the first example'}</a>
-      <a className="button neutral" href={visualizer}>How to trace code</a>
-    </div>
-    <div className="road-progress">
-      <strong aria-live="polite">{completed.length} of {stages.length} stages complete</strong>
-      <progress aria-label="Roadmap progress" max={stages.length} value={completed.length} />
-      <small>Saved in this browser</small>
-    </div>
-    <h2>What order should I learn DSA in?</h2>
-    <p>Pick a stage, predict the next step in an example, then run it. Use the checkpoint to explain your reasoning before trying the interview problem.</p>
-    <ol className="study-path">{stages.map(([title, hint, items], i) => {
-      const [question, problem, slug] = checkpoints[i];
-      const done = completed.includes(title);
-      return <li key={title} id={'stage-' + (i + 1)} data-done={done}>
-        <h3>{title}</h3><p>{hint}</p>
-        <div>{items.map(name => <a key={name} href={examplePath(name)}>{name}</a>)}</div>
-        <p className="checkpoint"><strong>Checkpoint</strong> {question}</p>
-        <div className="practice-row"><a href={problemPath(slug)}>Practice {problem} →</a>
-          <label><input type="checkbox" checked={done} aria-label={'Complete ' + title} onChange={() => {
-            const updated = done ? completed.filter(t => t !== title) : [...completed, title];
-            setCompleted(updated);
-            saveStored(progressKey, updated);
-          }} />{done ? 'Completed' : 'Mark complete'}</label>
-        </div>
-      </li>;
-    })}</ol>
-    <h2>Which Python data structure should I use?</h2>
-    <table className="road-cost"><thead><tr><th>Task</th><th>Python operation</th><th>Time</th></tr></thead>
-      <tbody>
-        <tr><td>Read by index</td><td><code>items[i]</code> on a list</td><td>O(1)</td></tr>
-        <tr><td>Push onto a stack</td><td><code>list.append(x)</code></td><td>O(1) amortized</td></tr>
-        <tr><td>Remove the oldest item</td><td><code>deque.popleft()</code></td><td>O(1)</td></tr>
-        <tr><td>Check membership</td><td><code>x in seen</code> for a set</td><td>O(1) average</td></tr>
-        <tr><td>Remove the minimum</td><td><code>heapq.heappop(h)</code></td><td>O(log n)</td></tr>
-      </tbody>
-    </table>
-    <p>For example, removing the first item of a Python list shifts the remaining items and costs O(n). A deque avoids those shifts. Compare the queue at each step in <a href={examplePath('BFS with queue')}>breadth-first search</a>.</p>
-    <h2>When am I ready for interview problems?</h2>
-    <p>Write a solution in the <a href={compiler}>Python compiler</a> from memory. Predict the output, describe the time and space cost and test one edge case. Then choose a related problem from <a href={interview}>Top Interview 150</a> and compare your approach with its Python solution.</p>
-  </>;
-}
-
-export function StudyPage({ path }: { path: string }) {
+export function StudyPage() {
   const [theme, setTheme] = useState(() => loadPreferences().theme);
   return <main className="study-page">
     <nav aria-label="Study navigation"><a className="identity" href="/"><img src="/dryrun.svg" alt="" width="32" height="32" /><span className="brand-name">dryrun<span>.</span></span></a>
@@ -156,11 +82,11 @@ export function StudyPage({ path }: { path: string }) {
         saveStored(preferencesKey, { ...loadPreferences(), theme: value });
       }} /></nav>
     <article>
-      <h1>{path === roadmap ? 'Python DSA roadmap' : 'Python code visualizer'}</h1>
-      {path === visualizer ? <TraceGuide /> : <Roadmap />}
+      <h1>Python code visualizer</h1>
+      <TraceGuide />
     </article>
     <nav aria-label="Continue learning"><a href="/">DSA visualizer</a>
-      {path === roadmap ? <a href={visualizer}>Python visualizer</a> : <a href={roadmap}>Python DSA roadmap</a>}
+      <a href={roadmap}>Python DSA roadmap</a>
       <a href={interview}>Interview practice</a></nav>
   </main>;
 }

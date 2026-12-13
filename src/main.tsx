@@ -34,6 +34,7 @@ import '../css/landing.css';
 import '../css/structures.css';
 import '../css/playback.css';
 import '../css/learning.css';
+import '../css/course.css';
 import '@fontsource-variable/space-grotesk';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/600.css';
@@ -107,7 +108,14 @@ function exampleDocument(key: string): DocumentSource | undefined {
   return Object.hasOwn(SAMPLES, key) ? { key, code: SAMPLES[key as ExampleName] } : undefined;
 }
 
-function catalogDocument(key: string) {
+let courseData: typeof import('./courseData') | undefined;
+const isCourseExample = () => parseRoute(location).key?.startsWith('course:');
+async function loadCourseExamples() {
+  courseData = await import('./courseData');
+}
+
+function catalogDocument(key: string): DocumentSource | undefined {
+  if (key.startsWith('course:')) return courseData?.courseDocument(key);
   return key === sortingDemo.key ? sortingDemo : interviewModule?.interviewDocument(key) ?? exampleDocument(key);
 }
 
@@ -342,7 +350,7 @@ function App() {
     setTerminalOutput('');
     dispatch({ type: 'run' });
     try {
-      const sample = catalogDocument(document.key)?.code === document.code;
+      const sample = !document.key.startsWith('course:') && catalogDocument(document.key)?.code === document.code;
       const inputs: string[] = [];
       let nextInput = 0;
       const execution = cached?.trace ?? Engine.run(document.code, {
@@ -439,6 +447,10 @@ function App() {
       pause();
       if (!interviewModule && isInterviewLesson()) {
         await loadInterview().catch(() => {});
+        if (cancelled || location.href !== url) return;
+      }
+      if (!courseData && isCourseExample()) {
+        await loadCourseExamples().catch(() => {});
         if (cancelled || location.href !== url) return;
       }
       const route = parseRoute(location);
@@ -780,7 +792,11 @@ function App() {
         <Separator className="splitter vertical-splitter" id="resize-editor" aria-label={writing ? 'Resize editor and console' : 'Resize editor and visualization'} />
         <Panel id="results" className="results-panel" minSize={writing ? '255px' : '330px'}>
           {writing && <WriteConsole key={docKey} keepStudy={problem && source === problem.code}
-            study={!original ? <StudyNote /> : problem && interviewModule && source === problem.code
+            study={!original ? <StudyNote /> : docKey.startsWith('course:') ? <section className="study-note">
+              <h2>{original.title}</h2>
+              <p>Run this example, change an input or choose Visualize to trace the code. Your main draft stays separate.</p>
+              <a href={courseData?.patterns.some(p => 'course:' + p.id === docKey) ? roadmap + docKey.slice(7) + '/' : roadmap + '#' + docKey.slice(7)}>Back to the lesson</a>
+            </section> : problem && interviewModule && source === problem.code
               ? <interviewModule.InterviewStudy problem={problem} /> : !original.lesson && source === original.code && Object.hasOwn(SAMPLES, docKey)
               ? <StudyNote sample={docKey as ExampleName} /> : undefined}
             elapsed={terminalMatches ? elapsed : undefined} pending={pending} pendingMessage={runMessage}
@@ -912,13 +928,16 @@ if (isLanding()) {
     applyTheme(value);
     saveStored(preferencesKey, { ...loadPreferences(), theme: value });
   }} /></AppBoundary>);
-} else if (studyPath === roadmap || studyPath === visualizer) {
-  root.render(<StudyPage path={studyPath} />);
+} else if (studyPath.startsWith(roadmap)) {
+  void import('./Course').then(({ Course }) => root.render(<AppBoundary><Course path={studyPath} /></AppBoundary>));
+} else if (studyPath === visualizer) {
+  root.render(<StudyPage />);
 } else if (isInterviewLesson()) void loadInterview().catch(() => {}).finally(startApp);
 else {
   if (studyPath === compiler) {
     void Engine.init();
     void PythonEditor.preload().catch(() => {});
   }
-  startApp();
+  if (isCourseExample()) void loadCourseExamples().catch(() => {}).finally(startApp);
+  else startApp();
 }

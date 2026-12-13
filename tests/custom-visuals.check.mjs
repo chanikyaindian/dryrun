@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { loadPyodide } from 'pyodide';
 import { createServer } from 'vite';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { parseTrace } from '../js/engine/trace-boundary.js';
 import { isHeap, kind } from '../js/views/structures.js';
 
@@ -100,6 +102,70 @@ test('custom detection uses captured Python values, not collection size or incid
     assert.equal(shape('intervals'), 'iv');
     assert.equal(isHeap('st', new Set()), false);
     assert.equal(isHeap('st', new Set(['@heapvar:st'])), true);
+  } finally {
+    await vite.close();
+  }
+});
+
+test('each Python topic and pattern has a complete, renderable animation', async t => {
+  const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  try {
+    const { foundations, patterns } = await vite.ssrLoadModule('/src/courseData.ts');
+    const { basics, walkthroughs } = await vite.ssrLoadModule('/src/courseFrames.ts');
+    const { LessonScene } = await vite.ssrLoadModule('/src/CourseDiagram.tsx');
+    const items = [...foundations, ...patterns];
+    let count = 0;
+    for (const item of items) {
+      const frames = walkthroughs[item.id] ?? basics[item.id].frames;
+      assert.ok(frames.length >= 3, item.id);
+      const size = item.id === 'backtracking' ? 7 : (item.cells ?? basics[item.id].labels).length;
+      for (const [index, frame] of frames.entries()) {
+        const positions = [...frame.active, ...(frame.visited ?? []), ...(frame.band ?? []), ...Object.values(frame.markers ?? {}), ...(frame.stored ?? [])];
+        assert.ok(positions.every(i => i >= 0 && i < size), item.id);
+        if (frame.stored) {
+          const values = frame.stored.map(i => Number(item.cells[i]));
+          if (item.id === 'heap-top-k') {
+            assert.deepEqual(values, item.cells.slice(0, index + 1).map(Number).sort((a,b) => a - b).slice(-2));
+          } else {
+            assert.ok(values.every((v,i) => i === 0 || v <= values[i - 1]));
+          }
+        }
+        assert.ok(frame.note && frame.state, item.id);
+        const scene = renderToStaticMarkup(createElement(LessonScene, { item, index }));
+        assert.match(scene, /<svg/);
+        assert.doesNotMatch(scene, /NaN|undefined|Infinity/);
+        count++;
+      }
+    }
+    t.diagnostic(count + ' frames rendered across ' + items.length + ' examples');
+  } finally {
+    await vite.close();
+  }
+});
+
+test('all course examples route to the main compiler and reproduce the printed outputs', async () => {
+  const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  try {
+    const py = await loadPyodide();
+    py.runPython(readFileSync('py/tracer.py', 'utf8'));
+    const { foundations, patterns, courseDocument } = await vite.ssrLoadModule('/src/courseData.ts');
+    const { routeFor, parseRoute } = await vite.ssrLoadModule('/src/pages.ts');
+    const items = [...foundations, ...patterns];
+    assert.equal(new Set(items.map(item => item.id)).size, items.length);
+    for (const item of items) {
+      const key = 'course:' + item.id;
+      for (const mode of ['write', 'watch', 'inspect']) {
+        const url = new URL(routeFor(mode, key), 'https://dryrun.maaya.tech');
+        assert.equal(url.pathname, '/python-compiler/');
+        assert.deepEqual(parseRoute(url), { mode, key, invalid: false });
+      }
+      assert.equal(courseDocument(key).code, item.code);
+      py.globals.set('course_source', item.code);
+      const steps = parseTrace(await py.runPythonAsync('await run_trace_async(course_source, compact=True)'));
+      assert.ok(steps.at(-1).done, item.id + ': ' + steps.at(-1).error);
+      assert.equal(steps.at(-1).out.trimEnd(), item.output, item.id);
+    }
+    assert.equal(courseDocument('course:unknown'), undefined);
   } finally {
     await vite.close();
   }

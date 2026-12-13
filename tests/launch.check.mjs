@@ -16,13 +16,38 @@ import { interviewLessons } from '../js/interview-lessons.js';
 const read = file => readFileSync(file, 'utf8');
 const origin = 'https://dryrun.maaya.tech';
 
-test('roadmap publishes its lessons, interview practice and checkpoints before JS runs', () => {
+test('static Python foundations lead into 15 ordered patterns with paired practice links', () => {
   const html = read('dist/python-dsa/index.html');
-  assert.equal((html.match(/class="checkpoint"/g) ?? []).length, 7);
-  assert.equal(new Set([...html.matchAll(/href="(\/problems\/[^"]+)"/g)].map(match => match[1])).size, 7);
+  assert.ok(html.includes('<h1>Python foundations</h1>'));
+  assert.equal((html.match(/aria-label="Animation step"/g) ?? []).length, 15);
+  assert.equal((html.match(/href="\/python-compiler\/#write\?course=/g) ?? []).length, 15);
   const schema = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
-  assert.equal(schema.hasPart.length, Object.keys(SAMPLES).length);
-  for (const lesson of schema.hasPart) assert.ok(html.includes('href="' + new URL(lesson.url).pathname + '"'));
+  assert.deepEqual(schema.hasPart.map(part => new URL(part.url).pathname.split('/')[2]), [
+    'hashing','two-pointers','sliding-window','prefix-sum','kadane','binary-search','sorting-intervals',
+    'fast-slow-pointers','monotonic-stack','heap-top-k','dfs','bfs','backtracking','greedy','dynamic-programming',
+  ]);
+  assert.doesNotMatch(html, /python-editor|Run and check|course-exercise/);
+  for (const lesson of schema.hasPart) {
+    const path = new URL(lesson.url).pathname;
+    assert.ok(html.includes('href="' + path + '"'));
+    const page = read('dist' + path + 'index.html');
+    assert.doesNotMatch(page, /python-editor|Run and check|course-exercise/);
+    assert.ok(page.includes('class="map-figure"') && page.includes('class="map-output"'), path);
+    const sections = ['When to use it', 'See it in action', 'aria-label="Animation step"', 'Example question', 'class="map-example"', 'How the code works', 'Time and space complexity', 'Practice this pattern'];
+    let last = -1;
+    for (const section of sections) {
+      const position = page.indexOf(section, last + 1);
+      assert.ok(position > last, path + ' missing or misplaced ' + section);
+      last = position;
+    }
+    assert.ok(page.includes('href="' + path + '" aria-current="page"'), path);
+    assert.ok(page.includes('href="/python-compiler/#write?course=' + path.split('/')[2] + '"'), path);
+    const slugs = [...page.matchAll(/href="\/problems\/([^/]+)\/"/g)].map(m => m[1]);
+    assert.ok(slugs.length >= 4 && slugs.length <= 5, path);
+    assert.equal(new Set(slugs).size, slugs.length);
+    assert.ok(slugs.every(slug => interviewCatalog.some(entry => entry[2] === slug)));
+    assert.deepEqual([...page.matchAll(/href="https:\/\/leetcode.com\/problems\/([^/]+)\/"/g)].map(m => m[1]), slugs);
+  }
 });
 
 test('swap paths move apart, settle exactly at the destination and finish before the next step', () => {
@@ -180,7 +205,7 @@ test('landing preparation respects resources, cancels when hidden and hands off 
 
 test('published URLs have matching static content, metadata and working internal links', () => {
   const urls = [...read('dist/sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url);
-  assert.equal(new Set(urls).size, Object.keys(SAMPLES).length + 6 + 150);
+  assert.equal(new Set(urls).size, Object.keys(SAMPLES).length + 6 + 150 + 15);
   assert.equal(urls.length, new Set(urls).size);
   assert.ok(read('dist/robots.txt').includes(origin + '/sitemap.xml'));
   const titles = new Set(), descriptions = new Set();

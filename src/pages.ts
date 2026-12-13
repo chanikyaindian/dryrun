@@ -51,8 +51,8 @@ export const pages = [
     description: 'Write and run Python online, visualize algorithms line by line and explore data structures. Learn DSA with 18 editable examples and 150 interview walkthroughs.' },
   { path: library, title: '18 Interactive Python Algorithm Examples · Dryrun', heading: 'Learn DSA with Python.',
     description: 'Explore 18 Python examples by topic. Edit the code and replay sorting, graph traversal, recursion, backtracking and dynamic programming step by step.' },
-  { path: roadmap, title: 'Python DSA Roadmap with 18 Practice Examples · Dryrun', heading: 'Python DSA roadmap',
-    description: 'Learn DSA in Python in seven stages, from sorting lists to graph traversal and dynamic programming. Practice with editable code and visual walkthroughs.' },
+  { path: roadmap, title: 'Python DSA Roadmap | Foundations and 15 Patterns · Dryrun', heading: 'Python DSA roadmap',
+    description: 'Learn Python foundations and 15 DSA patterns with visual walkthroughs, example code and practice problems from LeetCode’s Top Interview 150.' },
   { path: visualizer, title: 'Python Code Visualizer | Step-by-Step Execution · Dryrun', heading: 'Python code visualizer',
     description: 'See how a Python visualizer works with a two-step binary search trace. Inspect variables, follow recursive calls and run your own code in the browser.' },
   { path: compiler, title: 'Online Python Compiler with Code Visualizer · Dryrun', heading: 'Online Python compiler',
@@ -74,12 +74,7 @@ export function pageSchema({ path, title, description }: typeof pages[number], l
     '@context': 'https://schema.org', url: origin + path, name: title, description, inLanguage: 'en',
     isPartOf: { '@type': 'WebSite', name: 'Dryrun', url: origin + '/' },
     ...(code ? { '@type': 'SoftwareSourceCode', programmingLanguage: 'Python', codeSampleType: 'full', text: code }
-      : path === roadmap || path === visualizer ? { '@type': 'LearningResource', isAccessibleForFree: true,
-          ...(path === roadmap ? {
-            learningResourceType: 'Study guide', educationalLevel: 'Beginner to intermediate',
-            teaches: ['Python data structures', 'Sorting and searching', 'Recursion', 'Graph traversal', 'Dynamic programming'],
-            hasPart: topics.map(([name]) => ({ '@type': 'LearningResource', name, url: origin + examplePath(name) })),
-          } : { learningResourceType: 'Worked example' }) }
+      : path === visualizer ? { '@type': 'LearningResource', isAccessibleForFree: true, learningResourceType: 'Worked example' }
       : path === interview || path === library ? { '@type': 'CollectionPage' }
       : { '@type': 'WebApplication', applicationCategory: 'EducationalApplication', operatingSystem: 'Any', isAccessibleForFree: true }),
   };
@@ -102,6 +97,7 @@ export function pagePath(key?: string) {
 export function routeFor(mode: Mode, key?: string) {
   if (mode === 'library') return library;
   if (mode === 'interview') return interview;
+  if (key?.startsWith('course:')) return compiler + '#' + mode + '?course=' + key.slice(7);
   const state = key === 'bubble-demo' ? '?demo=bubble' : '';
   return pagePath(key) + (mode === 'write' && !state ? '' : '#' + mode + state);
 }
@@ -115,6 +111,8 @@ export function parseRoute({ pathname, hash }: Pick<Location, 'pathname' | 'hash
   const example = lesson ? null : params.get('example');
   const mode: Mode = view === 'watch' || view === 'inspect' || view === 'write' || view === 'interview' || view === 'library'
     ? view : path === interview ? 'interview' : problem || path === compiler || examples.has(path) ? 'write' : 'library';
+  const course = path === compiler && params.get('course');
+  if (course && /^[a-z0-9-]+$/.test(course)) return { mode, key: 'course:' + course, invalid: false };
   const key = lesson ? 'interview:' + lesson : params.get('demo') === 'bubble' ? 'bubble-demo' :
     example && Object.hasOwn(SAMPLES, example) ? example : examples.get(path);
   return { mode, key, invalid: Boolean(example && !Object.hasOwn(SAMPLES, example)) };
