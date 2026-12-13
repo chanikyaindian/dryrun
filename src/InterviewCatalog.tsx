@@ -1,14 +1,14 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bookmark, CodeXml, ExternalLink, Search } from 'lucide-react';
-import { interviewCatalog } from '../js/interview-catalog.js';
+import { problems } from './InterviewStudy';
+import { follow } from './pages';
+export { problemByPath, InterviewStudy } from './InterviewStudy';
 import { interviewLessons } from '../js/interview-lessons.js';
 import { readStored, saveStored, type DocumentSource } from './workspace';
 
 const source = 'https://leetcode.com/studyplan/top-interview-150/';
 const lessons: Record<string, { code: string; variables: string[]; grid?: string; nodeClass?: string;
   trie?: boolean; heap?: string; search?: string; inclusive?: boolean; bits?: DocumentSource['lessonBits'] } | undefined> = interviewLessons;
-const problems = interviewCatalog.map(([id, title, slug, difficulty, topic]) =>
-  ({ id: Number(id), title: String(title), slug: String(slug), difficulty: String(difficulty), topic: String(topic) }));
 const groups = [...new Set(problems.map(problem => problem.topic))];
 const ready = problems.filter(problem => lessons[problem.slug]).length;
 const bookmarksKey = 'dryrun.interview.saved';
@@ -120,8 +120,8 @@ export const InterviewCatalog = memo(function InterviewCatalog({ active, onBack,
                 aria-label={'Bookmark ' + problem.title} title={saved.has(problem.slug) ? 'Remove bookmark' : 'Bookmark problem'}
                 onClick={() => bookmark(problem.slug)}><Bookmark /></button>
               <span className="interview-number">{problem.id}</span>
-              <a className="interview-problem" href={'https://leetcode.com/problems/' + problem.slug + '/'} target="_blank" rel="noreferrer"
-                aria-description="Opens the LeetCode problem in a new tab">{problem.title}<ExternalLink size={13} aria-hidden="true" /></a>
+              <a className="interview-problem" href={problem.page.path}
+                onClick={document && follow(() => openLesson(document))}>{problem.title}</a>
               <span className="interview-difficulty" data-difficulty={problem.difficulty}>{problem.difficulty}</span>
               {document ? <button type="button" className="button neutral compact interview-watch" data-lesson={document.key}
                 aria-label={'Open ' + problem.title} aria-description="Opens the solution in Custom code" onClick={() => openLesson(document)}><CodeXml size={14} />Open</button> :

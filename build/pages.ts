@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { HomeStudy, StudyNote, StudyPage } from '../src/Study.tsx';
 import { origin, roadmap, visualizer, pages, compiler, interview, examples, examplePath, topics, pageSchema } from '../src/pages.ts';
 import { SAMPLES } from '../js/samples.js';
-import { interviewCatalog } from '../js/interview-catalog.js';
+import { InterviewStudy, problems, problemByPath } from '../src/InterviewStudy.tsx';
 
 function escape(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -16,20 +16,24 @@ export function buildPages(out: string) {
   const links = topics.map(([name, group, summary]) =>
     `<li><a href="${examplePath(name)}">${escape(name)}</a> · ${escape(group)}<p>${escape(summary)}</p></li>`).join('');
   const nav = `<nav><a href="/">Dryrun examples</a> · <a href="${compiler}">Python compiler</a> · <a href="${interview}">Top Interview 150</a></nav>`;
-  for (const { path, title, heading, description } of pages) {
+  const published = [...pages, ...problems.map(problem => problem.page)];
+  for (const { path, title, heading, description } of published) {
     const url = origin + path;
     const sample = examples.get(path);
-    const content = sample ? `<pre><code>${escape(SAMPLES[sample])}</code></pre><a href="${path}#inspect">Visualize ${escape(sample)}</a>` :
-      path === interview ? '<ol>' + interviewCatalog.map(([, name, slug, difficulty, topic]) =>
-        `<li><a href="${interview}#write?lesson=${encodeURIComponent(String(slug))}">${escape(String(name))}</a> · ${escape(String(topic))} · ${difficulty}</li>`).join('') + '</ol>' :
+    const problem = problemByPath.get(path);
+    const content = problem ? renderToStaticMarkup(createElement(InterviewStudy, { problem })) +
+      `<h2>Python solution</h2><pre><code>${escape(problem.code)}</code></pre>` :
+      sample ? `<pre><code>${escape(SAMPLES[sample])}</code></pre><a href="${path}#inspect">Visualize ${escape(sample)}</a>` :
+      path === interview ? '<ol>' + problems.map(({ page, title, difficulty, topic }) =>
+        `<li><a href="${page.path}">${escape(title)}</a> · ${escape(topic)} · ${difficulty}</li>`).join('') + '</ol>' :
       path === '/' ? '<h2>Python algorithm examples</h2><ul>' + links + '</ul>' : '';
     const guide = path === roadmap || path === visualizer;
     const extra = sample || path === compiler ? renderToStaticMarkup(createElement(StudyNote, { sample }))
       : path === '/' ? renderToStaticMarkup(createElement(HomeStudy)) : '';
     const body = guide ? renderToStaticMarkup(createElement(StudyPage, { path })) :
-      `<main class="boot-page">${nav}<h1>${escape(heading)}</h1><p>${escape(description)}</p>
+      `<main class="boot-page">${nav}<h1>${escape(heading)}</h1>${problem ? '' : '<p>' + escape(description) + '</p>'}
       <noscript>Enable JavaScript to run Python or play an animation.</noscript>${content}${extra}</main>`;
-    const data = pageSchema({ path, title, heading, description });
+    const data = pageSchema({ path, title, heading, description }, problem?.code);
     const head = `<title>${escape(title)}</title>
     <meta name="description" content="${escape(description)}">
     <link rel="canonical" href="${url}">
@@ -53,6 +57,6 @@ export function buildPages(out: string) {
   }
   writeFileSync(join(out, 'robots.txt'), 'User-agent: *\nAllow: /\nSitemap: ' + origin + '/sitemap.xml\n');
   writeFileSync(join(out, 'sitemap.xml'), '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-    pages.map(page => '<url><loc>' + origin + page.path + '</loc></url>').join('\n') + '\n</urlset>\n');
+    published.map(page => '<url><loc>' + origin + page.path + '</loc></url>').join('\n') + '\n</urlset>\n');
   writeFileSync(join(out, '404.html'), `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found · Dryrun</title><main><h1>That page isn't here.</h1>${nav}</main></html>`);
 }

@@ -5,13 +5,16 @@ import { test } from 'node:test';
 import { createServer } from 'vite';
 import { parseTrace } from '../js/engine/trace-boundary.js';
 import { SAMPLES } from '../js/samples.js';
+import { interviewCatalog } from '../js/interview-catalog.js';
+import { interviewLessons } from '../js/interview-lessons.js';
 
 const read = file => readFileSync(file, 'utf8');
 const origin = 'https://dryrun.maaya.tech';
 
 test('published URLs have matching static content, metadata and working internal links', () => {
   const urls = [...read('dist/sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url);
-  assert.equal(new Set(urls).size, Object.keys(SAMPLES).length + 5);
+  assert.equal(new Set(urls).size, Object.keys(SAMPLES).length + 5 + 150);
+  assert.equal(urls.length, new Set(urls).size);
   assert.ok(read('dist/robots.txt').includes(origin + '/sitemap.xml'));
   const titles = new Set(), descriptions = new Set();
   for (const url of urls) {
@@ -51,14 +54,55 @@ test('published URLs have matching static content, metadata and working internal
   assert.ok(read('dist/404.html').includes('noindex'));
 });
 
+test('every interview solution has a crawlable page and links into both replay modes', () => {
+  const sitemap = read('dist/sitemap.xml');
+  const catalog = read('dist/top-interview-150/index.html');
+  const explanations = new Set();
+  const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#x27;');
+  for (const [, title, slug] of interviewCatalog) {
+    const path = '/problems/' + slug + '/';
+    const { code, output } = interviewLessons[slug];
+    assert.ok(sitemap.includes('<loc>' + origin + path + '</loc>'), slug);
+    assert.ok(catalog.includes('href="' + path + '"'), slug);
+    const html = read('dist' + path + 'index.html');
+    const schema = JSON.parse(html.match(/application\/ld\+json">(.+?)<\/script>/)[1]);
+    assert.equal(schema['@type'], 'SoftwareSourceCode');
+    assert.equal(schema.text, code);
+    assert.ok(html.includes('<h1>' + escape(title) + ' in Python</h1>'), slug);
+    assert.ok(html.includes('<pre><code>' + escape(code).replaceAll('&#x27;', "'") + '</code></pre>'), slug);
+    assert.ok(html.includes('<pre>' + escape(output) + '</pre>'), slug);
+    assert.match(html, /Time complexity<\/dt><dd>[^<]+<\/dd>/);
+    assert.match(html, /Auxiliary space<\/dt><dd>[^<]+<\/dd>/);
+    assert.match(html, /<strong>Line \d+/);
+    assert.ok(html.includes('href="' + path + '#inspect"'), slug);
+    assert.ok(html.includes('href="' + path + '#watch"'), slug);
+    const goal = html.match(/<\/h2><p>([^<]+)<\/p>/)?.[1];
+    assert.ok(goal?.length > 25 && schema.description.includes(goal.replaceAll('&#x27;', "'")), slug);
+    const approach = html.match(/<h3>Approach<\/h3><p>([^<]+)<\/p>/)?.[1];
+    assert.ok(approach?.length > 60, slug);
+    explanations.add(approach);
+  }
+  assert.equal(explanations.size, 150);
+});
+
 test('routes preserve the document across playback modes and legacy URLs', async () => {
   const vite = await createServer({ configFile: false, server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
   try {
     const { parseRoute, routeFor } = await vite.ssrLoadModule('/src/pages.ts');
-    for (const key of [...Object.keys(SAMPLES), 'interview:merge-sorted-array', 'bubble-demo']) {
+    const lessons = Object.keys(interviewLessons).map(slug => 'interview:' + slug);
+    for (const key of [...Object.keys(SAMPLES), ...lessons, 'bubble-demo']) {
       for (const mode of ['write', 'watch', 'inspect']) {
         const url = new URL(routeFor(mode, key), origin);
         assert.deepEqual(parseRoute(url), { mode, key, invalid: false });
+        if (lessons.includes(key)) {
+          const slug = key.slice('interview:'.length);
+          assert.equal(url.pathname, '/problems/' + slug + '/');
+          assert.equal(url.hash, mode === 'write' ? '' : '#' + mode);
+          for (const base of ['/', '/top-interview-150/']) {
+            assert.deepEqual(parseRoute(new URL(base + '#' + mode + '?lesson=' + slug, origin)), parseRoute(url));
+          }
+        }
       }
     }
     const route = suffix => parseRoute(new URL(suffix, origin));

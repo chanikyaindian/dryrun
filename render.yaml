@@ -65,6 +65,12 @@ services:
       - path: /examples/*
         name: X-Frame-Options
         value: DENY
+      - path: /problems/*
+        name: Content-Security-Policy
+        value: "frame-ancestors 'none'"
+      - path: /problems/*
+        name: X-Frame-Options
+        value: DENY
       - path: /404.html
         name: Content-Security-Policy
         value: "frame-ancestors 'none'"

@@ -19,7 +19,7 @@ test('Top Interview 150 has a walkthrough for every problem and filters the offi
   await expect(page.getByRole('checkbox', { name: 'Walkthroughs only' })).toHaveCount(0);
   await page.getByRole('searchbox', { name: 'Find interview problems' }).fill('125');
   await expect(rows).toHaveCount(1);
-  await expect(rows.getByRole('link')).toHaveAttribute('href', 'https://leetcode.com/problems/valid-palindrome/');
+  await expect(rows.getByRole('link')).toHaveAttribute('href', '/problems/valid-palindrome/');
   await page.getByRole('combobox', { name: 'Topic' }).selectOption('Heap');
   await expect(page.getByText('No problems match these filters.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
@@ -52,7 +52,7 @@ test('the study plan keeps filters and restores the lesson button after Visualiz
   await expect(search).toBeFocused();
   await search.fill('#209');
   await search.press('Enter');
-  await expect(page).toHaveURL(/#write\?lesson=minimum-size-subarray-sum$/);
+  await expect(page).toHaveURL(/\/problems\/minimum-size-subarray-sum\/$/);
   const editor = page.getByRole('textbox', { name: 'Python code' });
   const original = interviewLessons['minimum-size-subarray-sum'].code;
   await expect(editor).toContainText(original.split('\n')[0]);
@@ -176,9 +176,9 @@ for (const start of [0, 25, 50, 75, 100, 125]) {
     const lessons: Record<string, { output: string }> = interviewLessons;
     for (const [, title, slug] of interviewCatalog.slice(start, start + 25)) {
       await page.getByRole('button', { name: 'Open ' + title, exact: true }).click();
-      await expect(page).toHaveURL(new RegExp('#write\\?lesson=' + slug + '$'));
+      await expect(page).toHaveURL(new RegExp('/problems/' + slug + '/$'));
       await page.getByRole('complementary', { name: 'Run your Python' }).getByRole('button', { name: 'Watch', exact: true }).click();
-      await expect(page).toHaveURL(new RegExp('#watch\\?lesson=' + slug + '$'));
+      await expect(page).toHaveURL(new RegExp('/problems/' + slug + '/#watch$'));
       await expect(page.getByRole('heading', { name: String(title), exact: true })).toBeVisible();
       const document = interviewDocument('interview:' + slug)!;
       let checkpoint = await seekWatchCheckpoint(page, document);
@@ -238,7 +238,7 @@ for (const start of [0, 25, 50, 75, 100, 125]) {
       const caption = await page.locator('.watch-caption:visible').innerText();
       await openWatchOptions(page);
       await page.getByRole('button', { name: 'Visualize this step' }).click();
-      await expect(page).toHaveURL(new RegExp('#inspect\\?lesson=' + slug + '$'));
+      await expect(page).toHaveURL(new RegExp('/problems/' + slug + '/#inspect$'));
       const raw = page.getByRole('slider', { name: 'Playback step' });
       await expect(raw).toHaveValue(String(checkpoint));
       await page.getByRole('button', { name: 'Step explanation' }).click();

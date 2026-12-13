@@ -20,7 +20,7 @@ Run `npm run check:launch` with Node.js and Python 3.11+ available to build the 
 ## Using dryrun
 
 - **Examples** opens the library. Try **Watch demo**, or open an example to edit it. Press **/** to search, **Enter** to open a single match and **Esc** to clear the search. Returning to the library restores filters and scroll position during the session.
-- **Top Interview 150** lets you filter by topic or difficulty and bookmark problems. **Open** loads an editable solution. The problem title opens the original problem on LeetCode.
+- **Top Interview 150** lets you filter by topic or difficulty and bookmark problems. Select a title or **Open** to visit its permanent page at `/problems/<slug>/`. Each page includes editable Python, a solution walkthrough, complexity, expected output and a link to the original problem on LeetCode. Append `#inspect` to step through the code or `#watch` for guided playback.
 - **Custom code** opens your local draft. **Run code** or **Ctrl+Enter** (**Cmd+Enter** on macOS) runs Python and shows console output. Type input when prompted. **Stop** cancels a run. Use **Watch last run** to return to a previous replay while keeping your edits.
 - **Editor tools** include Find and replace, line wrapping, copy and Python file download. Fold a block from the gutter or use Ctrl+Space for suggestions, including snippets for enumerate, range and two pointers.
 - **Automatic visualization** uses the recorded run to prioritize collections you read, change, print or return. It can pair an input with its result and track simple loops, including repeated values. Visualize opens on the first useful state for these runs. Drag back to step zero to inspect setup, or use **Choose what to visualize** to pick variables yourself.

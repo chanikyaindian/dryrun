@@ -29,6 +29,7 @@ export const compiler = '/python-compiler/';
 export const roadmap = '/python-dsa/';
 export const visualizer = '/python-visualizer/';
 export const interview = '/top-interview-150/';
+export const problemPath = (slug: string) => '/problems/' + slug + '/';
 export const examplePath = (key: string) => '/examples/' + key.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, '') + '/';
 export const examples = new Map(topics.map(([key]) => [examplePath(key), key]));
 const subject: Partial<Record<ExampleName, string>> = {
@@ -63,12 +64,13 @@ export const pages = [
 ];
 
 // Only published examples belong in metadata. Never serialize a local draft.
-export function pageSchema({ path, title, description }: typeof pages[number]) {
+export function pageSchema({ path, title, description }: typeof pages[number], lessonCode?: string) {
   const sample = examples.get(path);
+  const code = sample ? SAMPLES[sample] : lessonCode;
   return {
     '@context': 'https://schema.org', url: origin + path, name: title, description, inLanguage: 'en',
     isPartOf: { '@type': 'WebSite', name: 'Dryrun', url: origin + '/' },
-    ...(sample ? { '@type': 'SoftwareSourceCode', programmingLanguage: 'Python', codeSampleType: 'full', text: SAMPLES[sample] }
+    ...(code ? { '@type': 'SoftwareSourceCode', programmingLanguage: 'Python', codeSampleType: 'full', text: code }
       : path === roadmap || path === visualizer ? { '@type': 'LearningResource', learningResourceType: path === roadmap ? 'Study guide' : 'Worked example', isAccessibleForFree: true }
       : path === interview ? { '@type': 'CollectionPage' }
       : { '@type': 'WebApplication', applicationCategory: 'EducationalApplication', operatingSystem: 'Any', isAccessibleForFree: true }),
@@ -84,7 +86,7 @@ export function follow(action: () => void) {
 }
 
 export function pagePath(key?: string) {
-  if (key?.startsWith('interview:')) return interview;
+  if (key?.startsWith('interview:')) return problemPath(key.slice('interview:'.length));
   if (key === 'bubble-demo') return examplePath('Bubble sort');
   return key && Object.hasOwn(SAMPLES, key) ? examplePath(key) : compiler;
 }
@@ -92,8 +94,7 @@ export function pagePath(key?: string) {
 export function routeFor(mode: Mode, key?: string) {
   if (mode === 'library') return '/';
   if (mode === 'interview') return interview;
-  const state = key?.startsWith('interview:') ? '?lesson=' + encodeURIComponent(key.slice('interview:'.length))
-    : key === 'bubble-demo' ? '?demo=bubble' : '';
+  const state = key === 'bubble-demo' ? '?demo=bubble' : '';
   return pagePath(key) + (mode === 'write' && !state ? '' : '#' + mode + state);
 }
 
@@ -101,11 +102,12 @@ export function parseRoute({ pathname, hash }: Pick<Location, 'pathname' | 'hash
   const path = pathname.replace(/\/index\.html$/, '/').replace(/\/?$/, '/');
   const [view, search] = hash.slice(1).split('?');
   const params = new URLSearchParams(search);
-  const lesson = params.get('lesson');
-  const example = params.get('example');
+  const problem = /^\/problems\/([a-z0-9-]+)\/$/.exec(path)?.[1];
+  const lesson = problem ?? params.get('lesson');
+  const example = lesson ? null : params.get('example');
   const mode: Mode = view === 'watch' || view === 'inspect' || view === 'write' || view === 'interview' || view === 'library'
-    ? view : path === interview ? 'interview' : path === compiler || examples.has(path) ? 'write' : 'library';
-  const key = params.get('demo') === 'bubble' ? 'bubble-demo' : lesson ? 'interview:' + lesson :
+    ? view : path === interview ? 'interview' : problem || path === compiler || examples.has(path) ? 'write' : 'library';
+  const key = lesson ? 'interview:' + lesson : params.get('demo') === 'bubble' ? 'bubble-demo' :
     example && Object.hasOwn(SAMPLES, example) ? example : examples.get(path);
   return { mode, key, invalid: Boolean(example && !Object.hasOwn(SAMPLES, example)) };
 }

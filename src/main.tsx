@@ -158,6 +158,7 @@ function App() {
   const request = useRef(0);
   const lastRequest = useRef<DocumentSource | undefined>(undefined);
   const original = useMemo(() => catalogDocument(docKey), [docKey]);
+  const problem = interviewModule?.problemByPath.get(currentPagePath());
   const documentSource = useMemo(() => original ? catalogDraft(original, catalogDrafts) : {
     key: docKey, code: draft,
   }, [catalogDrafts, docKey, draft, original]);
@@ -544,19 +545,18 @@ function App() {
   });
 
   useEffect(() => {
-    const page = pages.find(entry => entry.path === currentPagePath()) ?? pages[0];
+    const page = problem?.page ?? pages.find(entry => entry.path === currentPagePath()) ?? pages[0];
     const label = writing ? original?.title : replay?.source.title ?? replay?.source.key;
     document.title = inspecting || watching ? (label === myCode ? 'main.py' : label ?? 'Python') +
-      (watching ? ' · Watch' : ' · Visualize') + ' · Dryrun' :
-      writing && original?.lesson ? original.title + ' in Python · Dryrun' : page.title;
+      (watching ? ' · Watch' : ' · Visualize') + ' · Dryrun' : page.title;
     document.querySelector('link[rel="canonical"]')?.setAttribute('href', origin + page.path);
     document.querySelector('meta[name="description"]')?.setAttribute('content', page.description);
     for (const [key, value] of Object.entries({ title: page.title, description: page.description, url: origin + page.path })) {
       document.querySelector('meta[property="og:' + key + '"]')?.setAttribute('content', value);
     }
     const schema = document.querySelector('script[type="application/ld+json"]');
-    if (schema) schema.textContent = JSON.stringify(pageSchema(page));
-  }, [mode, original, replay, writing, watching, inspecting]);
+    if (schema) schema.textContent = JSON.stringify(pageSchema(page, problem?.code));
+  }, [mode, original, problem, replay, writing, watching, inspecting]);
 
   const runMessage = pending ? (terminalPrompt ? 'Waiting for input…' : pythonStatus === 'Ready' || source === original?.code ? 'Running Python…'
     : pythonStatus === 'Downloading Python…' ? pythonStatus : 'Starting Python…')
@@ -659,8 +659,9 @@ function App() {
         </Panel>
         <Separator className="splitter vertical-splitter" id="resize-editor" aria-label={writing ? 'Resize editor and console' : 'Resize editor and visualization'} />
         <Panel id="results" className="results-panel" minSize={writing ? '255px' : '330px'}>
-          {writing && <WriteConsole key={docKey}
-            study={!original ? <StudyNote /> : !original.lesson && source === original.code && Object.hasOwn(SAMPLES, docKey)
+          {writing && <WriteConsole key={docKey} keepStudy={problem && source === problem.code}
+            study={!original ? <StudyNote /> : problem && interviewModule && source === problem.code
+              ? <interviewModule.InterviewStudy problem={problem} /> : !original.lesson && source === original.code && Object.hasOwn(SAMPLES, docKey)
               ? <StudyNote sample={docKey as ExampleName} /> : undefined}
             elapsed={terminalMatches ? elapsed : undefined} pending={pending} pendingMessage={runMessage}
             terminalOutput={terminalMatches ? terminalOutput : ''} prompt={terminalMatches ? terminalPrompt : null}
