@@ -21,6 +21,18 @@ test('custom detection uses captured Python values, not collection size or incid
       const { watch } = createReplay(1, { key: 'my-code', code }, steps);
       return { ...watch, steps, end: steps.at(-1) };
     }
+    const { collectionView } = await vite.ssrLoadModule('/js/views/basic.js');
+    const { frameVariables } = await vite.ssrLoadModule('/src/Inspector.tsx');
+    const trace = record('tags = {4, 2}\npair = (8, 3, 8)\ntags.add(7)\ntags.remove(2)');
+    const [before, added, removed] = trace.steps.slice(-3);
+    const tags = removed.F.at(-1).v.tags.r;
+    const pair = removed.F.at(-1).v.pair.r;
+    const view = collectionView(added.H, added.H[tags], before.H[tags], before.H);
+    assert.deepEqual(view.members.filter(item => item.added).map(item => item.label), ['7']);
+    assert.deepEqual(collectionView(removed.H, removed.H[tags], added.H[tags], added.H).removed, ['2']);
+    assert.deepEqual(collectionView(removed.H, removed.H[pair]).members.map(item => item.label), ['8', '3', '8']);
+    assert.deepEqual(frameVariables(removed, added).filter(item => item.changed).map(item => item.name), ['tags']);
+
     const positions = run => [...run.auto.cursors.values()].filter(cursor => cursor.entered).map(cursor => cursor.index);
     const total = record('unused = list(range(50))\nnums = [8, 8, 3]\ntotal = 0\nfor value in nums:\n    total += value\nprint(total)');
     assert.equal(total.scene.name, 'nums');

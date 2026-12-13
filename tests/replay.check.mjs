@@ -19,6 +19,33 @@ test('compact output preserves Unicode and rejects invalid offsets and oversized
   assert.throws(() => parseTrace(encode('x'.repeat(8000), Array(4001).fill(8000))), /invalid or oversized/);
 });
 
+test('workspace starts dark and respects saved appearance and playback speed', async () => {
+  const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  const stored = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  try {
+    let data = null;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => data } });
+    const { loadPreferences, playbackSpeeds } = await vite.ssrLoadModule('/src/workspace.ts');
+    assert.equal(loadPreferences().theme, 'dark');
+    assert.equal(loadPreferences().speed, 560);
+    data = JSON.stringify({ dark: false, speed: 240 });
+    assert.equal(loadPreferences().theme, 'light');
+    data = JSON.stringify({ theme: 'pure-dark', speed: 240 });
+    assert.equal(loadPreferences().theme, 'pure-dark');
+    assert.equal(loadPreferences().speed, 280);
+    for (const speed of playbackSpeeds) {
+      data = JSON.stringify({ speed });
+      assert.equal(loadPreferences().speed, speed);
+    }
+    data = 'bad preferences';
+    assert.equal(loadPreferences().theme, 'dark');
+  } finally {
+    if (stored) Object.defineProperty(globalThis, 'localStorage', stored);
+    else delete globalThis.localStorage;
+    await vite.close();
+  }
+});
+
 test('all examples and interview lessons have playable traces and synchronized explanations', async () => {
   const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
   try {

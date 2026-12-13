@@ -31,7 +31,7 @@ export const Engine = {
       const spare = standby.take();
       const worker = spare?.worker ?? createPythonRunner();
       this.worker = worker;
-      if (!spare?.version) this.badge(worker.downloading ? 'Downloading Python…' : 'Starting Python…');
+      if (!spare?.version) this.badge('Starting Python…');
       const fail = (message) => {
         if (this.worker !== worker) return;
         clearTimeout(timer);

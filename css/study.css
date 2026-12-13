@@ -53,3 +53,26 @@
   .study-page nav { font-size: 13px; gap: 10px; }
   .study-page nav .identity { width: 100%; }
 }
+
+.road-progress { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 14px; margin-top: 24px; }
+.road-progress progress { flex: 1; min-width: 88px; height: 10px; accent-color: var(--accent); }
+.road-progress small, .practice-row label { color: var(--mu); }
+.study-path li { scroll-margin-top: 32px; padding-bottom: 36px; }
+.study-path li[data-done=true]::before { content: '✓'; color: var(--accent-ink); background: var(--accent); }
+.study-path li:target h3, .study-path li[data-done=true] label { color: var(--accent); }
+.study-path .checkpoint { margin: 14px 0 4px; font-size: 15px; }
+.checkpoint strong { margin-right: 6px; color: var(--ink); }
+.practice-row { justify-content: space-between; }
+.practice-row label { display: flex; align-items: center; gap: 6px; font-size: 14px; min-height: 36px; cursor: pointer; }
+.practice-row input { width: 16px; height: 16px; accent-color: var(--accent); }
+.road-cost { width: 100%; border-collapse: collapse; margin-top: 20px; text-align: left; font-size: clamp(13px, 2.4vw, 16px); overflow-wrap: anywhere; }
+.road-cost :is(td,th) { padding: 12px 6px; border-bottom: 1px solid var(--line); }
+.road-cost code { font: .9em var(--mono); color: var(--accent); }
+@media (max-width: 540px) {
+  .study-page nav { gap: 6px 10px; }
+  .study-page nav:first-child .identity { flex: 1 1 70%; }
+  .study-page .theme-toggle { order: -1; }
+  .study-page nav:first-child .identity { order: -2; }
+  .study-path li { padding-left: 43px; }
+  .study-actions .button { white-space: normal; height: auto; }
+}

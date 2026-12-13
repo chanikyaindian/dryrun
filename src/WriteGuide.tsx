@@ -20,17 +20,21 @@ type ConsoleProps = {
 export function WriteToolbar({ source, pending, onRun, onStop, onExitFullscreen, selection, onSelection }: ToolbarProps) {
   const disabled = !source.trim() || pending;
   return <div className="write-toolbar">
-    <button className="button primary write-run" type="button" disabled={!source.trim() && !pending}
-      onClick={pending ? onStop : () => onRun('output')} title={pending ? 'Stop Python' : 'Ctrl or Cmd + Enter'}
+    <button className="button primary write-run" data-stopping={pending} type="button" disabled={!source.trim() && !pending}
+      onClick={pending ? onStop : () => onRun('output')} title={pending ? 'Stop Python' : 'Run code (Ctrl or Cmd + Enter)'}
       aria-keyshortcuts={pending ? undefined : 'Control+Enter Meta+Enter'}>{pending ? <><Square />Stop</> : <><Play />Run code</>}</button>
     <div className="write-destinations" role="group" aria-label="Visualize execution">
       <button className="button neutral" type="button" disabled={disabled} title="Step through each line with the code and variables side by side" onClick={() => onRun('inspect')}><ListTree />Visualize</button>
+      {!onExitFullscreen && <button className="button expand-action" type="button" disabled={disabled}
+        aria-label="Visualize in full screen" title="Visualize in full screen (Ctrl or Cmd + Shift + Enter)"
+        aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter" onClick={() => onRun('inspect-fullscreen')}>
+        <Maximize /><span className="expand-label">Visualize in full screen</span><span className="expand-short">Full screen</span>
+      </button>}
       <button className="button neutral" type="button" disabled={disabled} title="Follow a guided replay of the algorithm" onClick={() => onRun('watch')}><Activity />Watch</button>
-      <button className="button neutral" type="button" disabled={disabled} aria-label="Visualize in full screen" title="Visualize in full screen" onClick={() => onRun('inspect-fullscreen')}><Maximize /><span className="sr-only">Visualize in full screen</span></button>
     </div>
     <VisualPicker source={source} selection={selection} onChange={onSelection} dismissOnOutside />
-    {onExitFullscreen && <button className="icon-button write-fullscreen-exit" type="button" aria-label="Exit full screen"
-      title="Exit fullscreen (Esc)" onClick={onExitFullscreen}><Minimize /></button>}
+    {onExitFullscreen && <button className="button expand-action write-fullscreen-exit" type="button" aria-label="Exit full screen"
+      title="Exit fullscreen (Esc)" onClick={onExitFullscreen}><Minimize />Exit</button>}
   </div>;
 }
 

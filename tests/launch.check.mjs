@@ -16,6 +16,15 @@ import { interviewLessons } from '../js/interview-lessons.js';
 const read = file => readFileSync(file, 'utf8');
 const origin = 'https://dryrun.maaya.tech';
 
+test('roadmap publishes its lessons, interview practice and checkpoints before JS runs', () => {
+  const html = read('dist/python-dsa/index.html');
+  assert.equal((html.match(/class="checkpoint"/g) ?? []).length, 7);
+  assert.equal(new Set([...html.matchAll(/href="(\/problems\/[^"]+)"/g)].map(match => match[1])).size, 7);
+  const schema = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+  assert.equal(schema.hasPart.length, Object.keys(SAMPLES).length);
+  for (const lesson of schema.hasPart) assert.ok(html.includes('href="' + new URL(lesson.url).pathname + '"'));
+});
+
 test('swap paths move apart, settle exactly at the destination and finish before the next step', () => {
   for (const speed of [240, 560, 1000]) {
     assert.ok(traceTiming(speed).duration > 0 && traceTiming(speed).duration < speed);

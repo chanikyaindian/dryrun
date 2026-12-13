@@ -1,0 +1,87 @@
+/* Pure black keeps semantic diagram and error colors from the dark palette. */
+:root[data-pure-dark] {
+  --surface: #000; --editor: #000; --canvas: #000; --bg: #000; --sheet: #000; --panel-soft: #151518;
+  --line: #2a2a30; --ink: #f6f6fa; --mu: #bdbdc9; --subtle: #a1a1ad; --accent-soft: #211b38;
+  --fine-grid: transparent;
+}
+[data-pure-dark] .editor-foot { color: var(--mu); }
+.python-editor .cm-scroller::-webkit-scrollbar { display: none; }
+.product-nav .short-fullscreen { display: none; }
+.editor-run svg { margin-left: 2px; }
+@media (max-width: 960px) {
+  .product-nav .nav-fullscreen span:first-of-type { display: none; }
+  .product-nav .short-fullscreen { display: inline; }
+}
+@media (max-width: 840px) {
+  .timeline .exit-inspect { grid-area: 2 / 3; justify-self: end; padding-inline: 7px; }
+  .timeline:has(.exit-inspect) .player-location { display: none; }
+}
+@media (max-width: 520px) {
+  .is-inspect .product-nav :is(button,a) { font-size: 11px; padding-inline: 2px; }
+}
+
+.watch-panel-tools .download-watch { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; padding: 0 9px; font-size: 13px; }
+.lecture-dialog { width: min(530px, 94vw); padding: 20px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; }
+.lecture-dialog::backdrop { background: #070611aa; }
+.lecture-dialog header { display: flex; justify-content: space-between; align-items: center; }
+.lecture-dialog h2 { font-size: 18px; margin: 0; }
+.lecture-dialog p { color: var(--mu); }
+.lecture-dialog fieldset { display: flex; gap: 12px; border: 0; padding: 0; margin: 16px 0; min-width: 0; }
+.lecture-dialog label { flex: 1; min-width: 0; }
+.lecture-dialog input { display: block; width: 100%; padding: 7px; border: 1px solid var(--line); color: var(--ink); background: var(--panel-soft); margin-top: 5px; border-radius: 6px; }
+.lecture-dialog img, .lecture-dialog progress { width: 100%; display: block; margin: 12px 0; accent-color: var(--accent); }
+.lecture-dialog [role="alert"] { color: var(--bad); }
+.lecture-dialog a { text-decoration: none; }
+@media (max-width: 960px) {
+  .watch-panel-tools .download-watch span { display: none; }
+}
+@media (max-width: 535px) {
+  .watch-panel-tools .download-watch { width: 28px; padding: 0; }
+  .watch-step-header .playback-views button { padding-inline: 5px; }
+}
+/* Keep exported frames independent of the instructor's screen size and device fonts. */
+body > .lecture-stage { position: fixed; left: -2000px; top: 0; pointer-events: none; }
+.lecture-stage.app-shell {
+  width: 960px; height: 540px; display: block; font: 15px/1.4 Arial, sans-serif;
+  --sans: Arial, sans-serif; --mono: monospace; color: var(--ink);
+}
+.lecture-stage .watch-player, .lecture-stage .watch-canvas { display: block; width: 100%; height: 100%; }
+.lecture-stage .scene-body { height: 100%; padding: 15px 28px; }
+.lecture-stage :is(.watch-dock,.watch-panel-tools,.playback-views,.tree-controls,.watch-source svg) { display: none; }
+.lecture-stage .watch-step-header h2 { text-align: left; padding: 0; font-size: 16px; }
+.lecture-stage .watch-step-header::after { content: 'dryrun.'; color: var(--accent); font-weight: 700; }
+.lecture-stage .watch-step-panel { max-height: none; }
+.lecture-stage .watch-explanation { margin: 0; padding: 6px 0; display: flex; }
+.lecture-stage .watch-caption { font-size: 17px; }
+.lecture-stage .watch-source { max-width: 42%; }
+.lecture-stage * { transition: none !important; animation: none !important; scrollbar-width: none; }
+
+.step-note { overflow: auto; max-height: min(220px, 29dvh); background: var(--panel-soft); line-height: 1.5; }
+.step-source, .step-updates { display: flex; gap: 4px 14px; margin-top: 6px; align-items: baseline; }
+.step-source span { color: var(--mu); font-size: 12px; white-space: nowrap; }
+.step-source code, .step-updates { font: 13px/1.6 var(--mono); }
+.step-updates { flex-wrap: wrap; }
+.step-updates b { color: var(--accent); }
+.value-change span { color: var(--mu); font-size: .93em; }
+.variable-filter { padding: 5px 9px; font: 550 12px/1.5 var(--sans); background: transparent; color: var(--mu); border: 1px solid var(--line); border-radius: 7px; margin: 4px 8px 8px 0; }
+.variable-filter:is(:hover,[aria-pressed=true]) { background: var(--accent-soft); color: var(--accent); }
+.variable-row .variable .value-change, .variable-snapshot dd .value-change { white-space: normal; overflow-wrap: anywhere; color: var(--ink); }
+.variable-row .variable .value-change span, .variable-snapshot .value-change span { margin-right: 4px; }
+
+.collection { display: grid; gap: 10px; text-align: center; justify-items: center; max-width: 100%; }
+.collection small { color: var(--mu); font: 500 12px/1.5 var(--sans); overflow-wrap: anywhere; }
+.members { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: 100%; font: 500 18px/1.5 var(--mono); }
+.members::before, .members::after { color: var(--accent); font-size: 28px; }
+.members::before { content: '('; }
+.members::after { content: ')'; }
+.collection[data-kind=s] .members::before { content: '{'; }
+.collection[data-kind=s] .members::after { content: '}'; }
+.members code { display: grid; gap: 2px; place-items: center; padding: 8px 13px; border-radius: 8px; min-width: 46px; max-width: 100%; font: inherit; overflow-wrap: anywhere; color: var(--ink); background: var(--accent-soft); }
+.collection[data-kind=s] code { border-radius: 24px; }
+.members code[data-cue] { background: var(--accent); color: var(--accent-ink); }
+.members code[data-cue]::before { content: 'Added'; font: 600 10px var(--sans); }
+.linked-node text.null-link, .nd text.null-link { font: 500 11px var(--mono); fill: var(--mu); }
+@media (prefers-reduced-motion: no-preference) {
+  .members code[data-cue] { animation: member-appear 240ms ease-out both; }
+  @keyframes member-appear { from { opacity: .2; transform: translateY(4px); } }
+}

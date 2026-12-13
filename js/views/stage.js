@@ -97,6 +97,7 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
     else if (type === 'iv') drawIv(element, label, heap, step, frame.v);
     else if (type === 'net') drawNet(element, label, heap, step, frames, String(id) === scene.id ? graphProgress : undefined, shapeName, String(id) === scene.id ? sceneBeat?.edge : undefined);
     else if (type === 'points') drawPoints(element, label, heap, step);
+    else if (type === 'list' && heap.k === 't') drawCard(element, label, step, heap, previous, id);
     else if (type === 'list') {
       const row = nativeArrays.get(String(id));
       const pair = String(id) === scene.id && sceneBeat?.cells?.length === 2 &&
@@ -113,7 +114,7 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
       element._row.hidden = !views.list && !pinned.has(String(id));
       if (heapTreeEnabled) heapTree(element, heap.v, names.some(name => /seg/.test(name)) ? 1 : 0, searchPointers, step.H);
       else element._tr?.remove();
-    } else drawCard(element, label, step, heap, lastViewed, id);
+    } else drawCard(element, label, step, heap, heap.k === 's' ? previous : lastViewed, id);
   }
   const previousFrame = previous?.F.at(-1);
   for (const [name, value] of bitVariables) {

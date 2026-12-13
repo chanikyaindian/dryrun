@@ -175,6 +175,7 @@
   stroke: var(--accent);
   stroke-width: 2;
 }
+.app-shell .watch-tree .call-link { stroke-linejoin: miter; }
 .app-shell .watch-tree .call-link[data-current="true"] { stroke-width: 3; }
 .app-shell .watch-tree .call-return { fill: var(--ds-done-line); font: 600 12px var(--mono); }
 .app-shell .watch-tree .watch-call text { font-weight: 600; }

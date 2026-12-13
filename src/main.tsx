@@ -1,16 +1,17 @@
+import { applyTheme, ThemeButton } from './ThemeButton';
 import { Component, type ReactNode, type ComponentType, lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { StudyPage, StudyNote } from './Study';
 import { Landing } from './Landing';
 import { roadmap, visualizer, compiler, follow, interview, origin, pages, parseRoute, routeFor, pageSchema, type Mode } from './pages';
 import { createRoot } from 'react-dom/client';
 import { Group, Panel, Separator, type Layout } from 'react-resizable-panels';
-import { FileOutput, MessageCircleQuestion, Activity, BookOpen, GraduationCap, CircleAlert, CodeXml, ListTree, Maximize, Minimize, Moon, Sun, Variable, X } from 'lucide-react';
+import { FileOutput, MessageCircleQuestion, Activity, BookOpen, GraduationCap, CircleAlert, CodeXml, ListTree, Maximize, Minimize, Variable, X } from 'lucide-react';
 import { Engine } from '../js/engine/engine.js';
 import { pressure } from '../js/engine/pressure.js';
 import { canPreload, scheduleCompiler } from '../js/engine/preload.js';
 import { SAMPLES } from '../js/samples.js';
 import { narrateStep } from './stepNarration';
-import { Inspector, type InspectionTab } from './Inspector';
+import { Inspector, frameVariables, ValueChange, type InspectionTab } from './Inspector';
 import { VariableSnapshot } from './VariableSnapshot';
 import { demoCode } from './SortPreview';
 import { Shortcuts } from './Shortcuts';
@@ -20,7 +21,7 @@ import { WriteConsole, WriteToolbar, type RunDestination } from './WriteGuide';
 import { CallTreePanel, PlaybackTabs, type PlaybackView } from './PlaybackViews';
 import type { VisualSelection } from './VisualPicker';
 import { decisionLocation } from './backtracking';
-import { initialPlayback, loadPreferences, playbackReducer, preferencesKey, readStored, saveStored, type DocumentSource, type Trace, type Step } from './workspace';
+import { currentLine, initialPlayback, loadPreferences, playbackSpeeds, playbackReducer, preferencesKey, readStored, saveStored, type DocumentSource, type Trace, type Step } from './workspace';
 import '../css/renderers.css';
 import '../css/app.css';
 import '../css/watch.css';
@@ -31,6 +32,8 @@ import '../css/studio.css';
 import '../css/study.css';
 import '../css/landing.css';
 import '../css/structures.css';
+import '../css/playback.css';
+import '../css/learning.css';
 import '@fontsource-variable/space-grotesk';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/600.css';
@@ -141,6 +144,7 @@ function App() {
   const [immersed, setImmersed] = useState(false);
   const [inspectFullscreen, setInspectFullscreen] = useState(false);
   const workspace = useRef<HTMLElement>(null);
+  const watchExpand = useRef<HTMLButtonElement>(null);
   const inspectExpand = useRef<HTMLButtonElement>(null);
   const inspectFullRequest = useRef(false);
   const inspectNative = useRef(false);
@@ -149,6 +153,11 @@ function App() {
   const inspecting = mode === 'inspect';
   const [playback, dispatch] = useReducer(playbackReducer, initialPlayback);
   const pause = useCallback(() => dispatch({ type: 'pause' }), []);
+  useEffect(() => {
+    const onVisibility = () => { if (document.hidden) pause(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [pause]);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('visualize');
   const [inspectionTab, setInspectionTab] = useState<InspectionTab>('variables');
   const [inspectView, setInspectView] = useState<PlaybackView>('visuals');
@@ -207,6 +216,8 @@ function App() {
   const showFullscreenVariables = inspectFullscreen && Boolean(prefs.inspectFullscreenVariables);
   const variablesOpen = inspectFullscreen ? showFullscreenVariables : showInspector;
   const draftHasChanges = replay?.source.key === myCode && draft !== replay.source.code;
+  const explainedLine = showStepNote && currentLine(step, previous);
+  const updates = showStepNote ? frameVariables(step, previous).filter(item => item.changed && !hiddenVariables.has(item.name)) : [];
   const lines = useMemo(() => replay?.source.code.split('\n') ?? [], [replay]);
   const sameSource = replay?.source.key === docKey && replay?.source.code === source;
   const terminalMatches = lastRequest.current?.key === docKey && (pending || lastRequest.current.code === source);
@@ -473,7 +484,7 @@ function App() {
   useEffect(() => saveStored(draftKey, draft), [draft]);
   useEffect(() => saveStored(catalogDraftKey, catalogDrafts), [catalogDrafts]);
   useEffect(() => saveStored(preferencesKey, prefs), [prefs]);
-  useEffect(() => { document.documentElement.dataset.theme = prefs.dark ? 'dark' : 'light'; }, [prefs.dark]);
+  useEffect(() => { applyTheme(prefs.theme); }, [prefs.theme]);
   useEffect(() => {
     if (!playing) return;
     const hold = watching && prefs.speed === 560 && (decision?.landmark === 'First complete path' || decision?.landmark === 'First undo');
@@ -605,14 +616,40 @@ function App() {
   }
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
-      if (event.altKey || (!watching && !inspecting) || pending || event.defaultPrevented || replacement !== null || event.target instanceof Element &&
+      if (event.defaultPrevented || event.altKey || pending || replacement !== null ||
+        document.querySelector('dialog[open]')) return;
+      if (writing && !inspectFullscreen && (event.metaKey || event.ctrlKey) && event.shiftKey && event.key === 'Enter') {
+        event.preventDefault();
+        if (!event.repeat) runCurrent('inspect-fullscreen');
+        return;
+      }
+      if (!inspecting && !watching) return;
+      const typing = event.target instanceof Element && event.target.closest('input:not([type="range"]), textarea, select, [contenteditable], [role="textbox"]');
+      if (!typing && !event.metaKey && !event.ctrlKey && !event.shiftKey && replay) {
+        const key = event.key.toLowerCase();
+        if (key === 'f' || key === 'k' || key === '[' || key === ']') {
+          event.preventDefault();
+          if (event.repeat) return;
+          if (key === 'f') {
+            if (watching) watchExpand.current?.click();
+            else if (inspectFullscreen) exitInspectFullscreen();
+            else enterInspectFullscreen();
+          } else if (key === 'k') dispatch({ type: 'play', watch: watching, allSteps: allWatchSteps });
+          else setPrefs(old => {
+            const i = playbackSpeeds.findIndex(ms => ms === old.speed);
+            return { ...old, speed: playbackSpeeds[i + (key === ']' ? 1 : -1)] ?? old.speed };
+          });
+          return;
+        }
+      }
+      if (event.target instanceof Element &&
         event.target.closest('dialog,input,textarea,select,button,summary,[contenteditable],[role="separator"],[role="tablist"]')) return;
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) runCurrent();
       else if (event.key === 'ArrowRight') dispatch(watching ? { type: 'beat', direction: 1, allSteps: allWatchSteps } : { type: 'step', index: 1 });
       else if (event.key === 'ArrowLeft') dispatch(watching ? { type: 'beat', direction: -1, allSteps: allWatchSteps } : { type: 'step', index: -1 });
       else if (event.key === 'Home') dispatch({ type: 'seek', index: watching && !allWatchSteps ? replay?.watch.beats[0]?.index ?? 0 : 0 });
       else if (event.key === 'End') dispatch({ type: 'seek', index: (replay?.steps.length ?? 1) - 1 });
-      else if (event.key === ' ') dispatch({ type: 'play', watch: watching, allSteps: allWatchSteps });
+      else if (event.key === ' ' && !event.repeat) dispatch({ type: 'play', watch: watching, allSteps: allWatchSteps });
       else return;
       event.preventDefault();
     }
@@ -635,7 +672,7 @@ function App() {
   }, [mode, original, problem, replay, writing, watching, inspecting]);
 
   const runMessage = pending ? (terminalPrompt ? 'Waiting for input…' : pythonStatus === 'Ready' || source === original?.code ? 'Running Python…'
-    : pythonStatus === 'Downloading Python…' ? pythonStatus : 'Starting Python…')
+    : 'Starting Python…')
     : playback.error || (sameSource ? '' : replay ? (replay.source.key === docKey ? 'Code changed · Run to update' : 'Showing previous replay · Run to update') : '');
 
   // A native fullscreen workspace cannot display controls outside its subtree.
@@ -649,9 +686,12 @@ function App() {
         if (inspectFullRequest.current) exitInspectFullscreen();
       }} />
   </aside>;
-  const timeline = inspecting && <Timeline compact={inspectFullscreen} playback={playback} speed={prefs.speed}
+  const timeline = inspecting && <Timeline playback={playback} onPause={pause} speed={prefs.speed}
     onSpeed={speed => setPrefs(old => ({ ...old, speed }))}
-    onSeek={index => dispatch({ type: 'seek', index })} onStep={index => dispatch({ type: 'step', index })} onPlay={() => dispatch({ type: 'play' })} />;
+    onSeek={index => dispatch({ type: 'seek', index })} onStep={index => dispatch({ type: 'step', index })} onPlay={() => dispatch({ type: 'play' })}
+    exit={inspectFullscreen && <button ref={inspectExpand} type="button" className="button expand-action exit-inspect"
+      aria-label="Exit full screen" title="Exit full screen (Esc or F)" aria-keyshortcuts="F" onClick={exitInspectFullscreen}>
+      <Minimize /><span>Exit</span></button>} />;
 
   return <div className={'app-shell is-' + (watching ? 'watching' : writing ? 'writing' : mode)}
     data-performance={busy ? 'reduced' : 'normal'}
@@ -671,6 +711,9 @@ function App() {
           onClick={follow(() => navigate('interview'))}><GraduationCap /><span>Top Interview 150</span></a>}
         {replay && (inspecting || watching) && <>
           <button type="button" aria-current={inspecting ? 'page' : undefined} onClick={() => { if (!inspecting) inspectMoment(); }}><ListTree /><span>Visualize</span></button>
+          {inspecting && !inspectFullscreen && <button ref={inspectExpand} type="button" className="nav-fullscreen"
+            title="Visualize in full screen (F)" aria-keyshortcuts="F" aria-label="Visualize in full screen"
+            onClick={enterInspectFullscreen}><Maximize /><span>Visualize in full screen</span><span className="short-fullscreen">Full screen</span></button>}
           {!replay.steps[0]?.syntax && <button type="button" aria-current={watching ? 'page' : undefined} onClick={() => navigate('watch', replay.source)}><Activity /><span>Watch</span></button>}
         </>}
       </nav>}
@@ -684,9 +727,7 @@ function App() {
         {writing && replay && !replay.steps[0]?.syntax && <button type="button" className="icon-button" title="Watch last run"
           aria-label="Watch last run" onClick={() => navigate('watch', replay.source)}><Activity /></button>}
         <Shortcuts onOpen={pause} />
-        <button type="button" className="icon-button theme-toggle" aria-label="Dark mode" aria-pressed={Boolean(prefs.dark)}
-          title={prefs.dark ? 'Switch to light mode' : 'Switch to dark mode'}
-          onClick={() => setPrefs(old => ({ ...old, dark: !old.dark }))}>{prefs.dark ? <Sun /> : <Moon />}</button>
+        <ThemeButton theme={prefs.theme} onChange={theme => setPrefs(old => ({ ...old, theme }))} />
       </div>
     </header>
 
@@ -728,7 +769,7 @@ function App() {
                 if (original) setCatalogDrafts(old => ({ ...old, [original.key]: value }));
                 else setDraft(value);
                 dispatch({ type: 'pause' });
-              }} onRun={() => { if (writing) runCurrent(); }} step={editorStep}
+              }} pending={pending} onRun={() => { if (writing) runCurrent(); }} step={editorStep}
                 previous={editorMatches ? previous : undefined} />
             </Suspense>
             {writing && <div className="editor-foot"><span>{original && source !== original.code ? 'Edited locally' : original ? 'Editable example' : 'Local draft'}</span><span>Run <kbd>Ctrl / ⌘</kbd> <kbd>Enter</kbd></span></div>}
@@ -762,16 +803,10 @@ function App() {
                     <button type="button" className="button neutral compact fullscreen-step-toggle" title="Step explanation" aria-label="Step explanation" aria-pressed={showStepNote} aria-controls={showStepNote ? 'step-explanation' : undefined}
                       onClick={() => setShowStepNote(open => !open)}><MessageCircleQuestion /><span>Explain</span></button>
                     {(!mobile || inspectFullscreen) && <button ref={variablesButton} type="button" className="button neutral compact fullscreen-variable-toggle"
-                      aria-label="Show variables" title="Show variables"
+                      aria-label="Show variables" title={variablesOpen && (inspectFullscreen || inspectionTab === 'variables') ? 'Hide variables' : 'Show variables'}
                       aria-controls={variablesOpen ? inspectFullscreen ? 'inspect-fullscreen-variables' : 'inspector-region' : undefined}
                       aria-pressed={variablesOpen && (inspectFullscreen || inspectionTab === 'variables')}
                       onClick={toggleVariables}><Variable /><span>Variables</span></button>}
-                    <button ref={inspectExpand} type="button" className="icon-button inspect-expand"
-                      aria-label={inspectFullscreen ? 'Exit full screen' : 'Visualize in full screen'}
-                      title={inspectFullscreen ? 'Exit fullscreen (Esc)' : 'Visualize in full screen'}
-                      onClick={inspectFullscreen ? exitInspectFullscreen : () => enterInspectFullscreen()}>
-                      {inspectFullscreen ? <Minimize /> : <Maximize />}
-                    </button>
                   </div>
                 </div>
                 {(pending || playback.error) && <div className={'run-message' + (playback.error ? ' error' : '')} role={playback.error ? 'alert' : 'status'}>{runMessage}</div>}
@@ -780,8 +815,13 @@ function App() {
                   <button type="button" className="button neutral compact" disabled={pending || !draft.trim()} onClick={runUpdatedDraft}>Run updated draft</button>
                 </div>}
                 {showStepNote && replay && step && <div id="step-explanation" className={'step-note' + (step.error || step.exc ? ' error-note' : '')} aria-live={playing ? 'off' : 'polite'}>
-                  <div><span className="step-kicker">{step.error ? 'Error' : step.exc ? 'Exception' : step.handled ? 'Handled' : 'Step ' + index}</span>
+                  <div><span className="step-kicker">{step.error ? 'Error' : step.exc ? 'Exception' : step.handled ? 'Handled' : index ? 'Step ' + index : 'Start'}</span>
                     <strong>{narrateStep(replay, index, lines)}</strong>
+                    {explainedLine && lines[explainedLine - 1] && <div className="step-source"><span>Line {explainedLine}</span><code>{lines[explainedLine - 1].trim()}</code></div>}
+                    {updates.length > 0 && <div className="step-updates">{updates.slice(0, 3).map(item =>
+                      <div key={item.name}><b>{item.name}</b> <ValueChange {...item} /></div>)}
+                      {updates.length > 3 && <small>+{updates.length - 3} more in Variables</small>}
+                    </div>}
                     {decision && <span className="step-landmark">{decision.landmark ?? 'Decision'} · {decisionLocation(decision)}</span>}</div>
                 </div>}
                 {showFullscreenVariables && <VariableSnapshot key={replay?.id} id="inspect-fullscreen-variables" label="Full screen variables" fullscreen
@@ -816,7 +856,7 @@ function App() {
 
     {watching && (pending || playback.error) && <div className={'watch-status' + (playback.error ? ' error' : '')} role={playback.error ? 'alert' : 'status'}>{runMessage}</div>}
     {watching && <Suspense fallback={<p className="scene-empty" role="status">Opening playback…</p>}>
-    <Watch active={watching} replay={replay} index={index} playing={playing} motion={motion} speed={prefs.speed} allSteps={allWatchSteps}
+    <Watch expand={watchExpand} active={watching} replay={replay} index={index} playing={playing} motion={motion} speed={prefs.speed} allSteps={allWatchSteps}
       onMove={direction => dispatch({ type: 'beat', direction, allSteps: allWatchSteps })} onSeek={index => dispatch({ type: 'seek', index })}
       onPlay={() => dispatch({ type: 'play', watch: true, allSteps: allWatchSteps })} onFullscreen={setImmersed}
       onDetail={allSteps => { pause(); setPrefs(old => ({ ...old, watchSteps: allSteps })); }}
@@ -858,22 +898,21 @@ const studyPath = currentPagePath();
 function isLanding() {
   return currentPagePath() === '/' && !/^#(library|interview|write|watch|inspect)(\?|$)/.test(location.hash);
 }
+const theme = loadPreferences().theme;
+applyTheme(theme);
 if (isLanding()) {
-  const dark = !!loadPreferences().dark;
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const preload = scheduleCompiler(warmPythonOnIntent, () => Engine.releaseIdle(), window, pressure);
-  root.render(<AppBoundary><Landing dark={dark} onIntent={preload.onIntent} onCompiler={() => {
+  root.render(<AppBoundary><Landing theme={theme} onIntent={preload.onIntent} onCompiler={() => {
     preload.takeOver();
     history.pushState(null, '', compiler);
     window.scrollTo(0, 0);
     void Engine.init();
     startApp();
   }} onTheme={value => {
-    document.documentElement.dataset.theme = value ? 'dark' : 'light';
-    saveStored(preferencesKey, { ...loadPreferences(), dark: value });
+    applyTheme(value);
+    saveStored(preferencesKey, { ...loadPreferences(), theme: value });
   }} /></AppBoundary>);
 } else if (studyPath === roadmap || studyPath === visualizer) {
-  document.documentElement.dataset.theme = loadPreferences().dark ? 'dark' : 'light';
   root.render(<StudyPage path={studyPath} />);
 } else if (isInterviewLesson()) void loadInterview().catch(() => {}).finally(startApp);
 else {

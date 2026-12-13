@@ -105,9 +105,11 @@ export function CallTree({ replay, index, beat, zoom, fit, moving, speed }: Prop
           if (!parent) return null;
           const start = parent.y + (shownReturn(parent.node) ? 39 : 17);
           const end = y - 17, middle = (start + end) / 2;
+          // A zero-width horizontal segment gives aligned calls a straight line
+          // and keeps the path commands stable as a new sibling changes the layout.
           return <path className="call-link" key={node.id} pathLength="1" data-branch={branch.has(node.id)}
             data-current={active?.id === node.id && !completed}
-            d={`M${parent.x} ${start} C${parent.x} ${middle} ${x} ${middle} ${x} ${end}`} />;
+            d={`M${parent.x} ${start} V${middle} H${x} V${end}`} />;
         })}
         {cards.map(({ node, x, y, label }) => {
           const hasPath = replay.watch.callPaths?.has(node.born);

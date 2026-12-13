@@ -56,7 +56,7 @@ export const pages = [
   { path: visualizer, title: 'Python Code Visualizer | Step-by-Step Execution · Dryrun', heading: 'Python code visualizer',
     description: 'See how a Python visualizer works with a two-step binary search trace. Inspect variables, follow recursive calls and run your own code in the browser.' },
   { path: compiler, title: 'Online Python Compiler with Code Visualizer · Dryrun', heading: 'Online Python compiler',
-    description: 'Write and run Python 3.13 in your browser. Enter input, inspect output, follow variables and replay each line with the interactive Python visualizer.' },
+    description: 'Write and run Python in your browser. Enter input, inspect output, follow variables and replay each line with the interactive Python visualizer.' },
   { path: interview, title: 'Top Interview 150 · Python Solutions & Visualizations | Dryrun', heading: 'Top Interview 150',
     description: 'Practice 150 interview problems with editable Python solutions. Filter by topic and difficulty, save problems and replay each algorithm step by step.' },
   ...topics.map(([name, , summary]) => ({
@@ -74,7 +74,12 @@ export function pageSchema({ path, title, description }: typeof pages[number], l
     '@context': 'https://schema.org', url: origin + path, name: title, description, inLanguage: 'en',
     isPartOf: { '@type': 'WebSite', name: 'Dryrun', url: origin + '/' },
     ...(code ? { '@type': 'SoftwareSourceCode', programmingLanguage: 'Python', codeSampleType: 'full', text: code }
-      : path === roadmap || path === visualizer ? { '@type': 'LearningResource', learningResourceType: path === roadmap ? 'Study guide' : 'Worked example', isAccessibleForFree: true }
+      : path === roadmap || path === visualizer ? { '@type': 'LearningResource', isAccessibleForFree: true,
+          ...(path === roadmap ? {
+            learningResourceType: 'Study guide', educationalLevel: 'Beginner to intermediate',
+            teaches: ['Python data structures', 'Sorting and searching', 'Recursion', 'Graph traversal', 'Dynamic programming'],
+            hasPart: topics.map(([name]) => ({ '@type': 'LearningResource', name, url: origin + examplePath(name) })),
+          } : { learningResourceType: 'Worked example' }) }
       : path === interview || path === library ? { '@type': 'CollectionPage' }
       : { '@type': 'WebApplication', applicationCategory: 'EducationalApplication', operatingSystem: 'Any', isAccessibleForFree: true }),
   };

@@ -91,10 +91,12 @@ test('desktop Watch variables, hidden visualization restore, theme, and Visualiz
   await expect(slider(page)).toHaveValue(at);
   await expect(stage).toHaveClass(/single-card/);
 
-  const dark = page.getByRole('button', { name: 'Dark mode' });
-  await dark.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' }).click();
+  await page.getByRole('button', { name: 'Switch to pure dark mode' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-pure-dark', '');
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Visualize in full screen' }).click();
   const dialog = page.getByRole('dialog', { name: 'Visualize in full screen' });
   await expect(dialog.getByRole('region', { name: 'Code editor' })).toBeVisible();
   await expect(dialog.getByRole('region', { name: 'Visualization', exact: true })).toBeVisible();
@@ -104,11 +106,11 @@ test('desktop Watch variables, hidden visualization restore, theme, and Visualiz
   await expect(dialog.getByRole('button', { name: 'Exit full screen' })).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' })).toBeFocused();
+  await expect(page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Visualize in full screen' })).toBeFocused();
   await expect(slider(page)).toHaveValue(String(Number(at) - 1));
   await expect(stage).toHaveClass(/single-card/);
   await page.reload();
-  await expect(dark).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 
 test('Visualize fallback fullscreen hides the navbar and preserves the current step', async ({ page }) => {
@@ -121,7 +123,7 @@ test('Visualize fallback fullscreen hides the navbar and preserves the current s
   const nav = page.getByRole('navigation', { name: 'Dryrun pages' });
   await expect(nav).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
-  await page.getByRole('region', { name: 'Visualization', exact: true }).getByRole('button', { name: 'Visualize in full screen' }).click();
+  await page.getByRole('navigation', { name: 'Dryrun pages' }).getByRole('button', { name: 'Visualize in full screen' }).click();
   const dialog = page.getByRole('dialog', { name: 'Visualize in full screen' });
   await expect(nav).toBeHidden();
   const play = dialog.getByRole('button', { name: 'Play', exact: true });
@@ -156,7 +158,13 @@ test('compiler controls stay in the header and font size persists without editin
   await page.addInitScript(() => localStorage.setItem('dryrun.workspace.v1', JSON.stringify({ navbarHidden: true })));
   await page.goto('/python-compiler/');
   const header = page.getByRole('banner');
-  await expect(header.getByRole('button', { name: 'Run code', exact: true })).toBeVisible();
+  const actions = header.getByRole('complementary', { name: 'Run your Python' });
+  const buttons = actions.getByRole('button');
+  const order = ['Run code', 'Visualize', 'Visualize in full screen', 'Watch'];
+  for (const [i, name] of order.entries()) {
+    await expect(buttons.nth(i)).toHaveAccessibleName(name);
+    await expect(buttons.nth(i)).toBeVisible();
+  }
   await expect(header.getByText(/^(Examples|Custom code|Top Interview 150)$/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Hide navbar|Show navbar|Wrap long lines/ })).toHaveCount(0);
   const editor = page.getByRole('textbox', { name: 'Python code' });
@@ -185,7 +193,7 @@ test('Write can run an edited draft directly in fullscreen Visualize', async ({ 
   await writeActions(page).getByRole('button', { name: 'Visualize in full screen', exact: true }).click();
   const fullscreen = page.getByRole('dialog', { name: 'Visualize in full screen' });
   await expect(fullscreen.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
-  await expect(fullscreen.getByRole('region', { name: 'Output', exact: true })).toContainText('Downloading Python');
+  await expect(fullscreen.getByRole('region', { name: 'Output', exact: true })).toContainText('Starting Python');
   startPython();
   await expect(page).toHaveURL(/#inspect$/, { timeout: 90000 });
   await expect(fullscreen.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();

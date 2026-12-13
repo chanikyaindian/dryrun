@@ -1,5 +1,7 @@
+import { ThemeButton } from './ThemeButton';
+import type { Theme } from './workspace';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesColumn, ChevronLeft, ChevronRight, CodeXml, Menu, Moon, Pause, Play, RotateCcw, Sun, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesColumn, ChevronLeft, ChevronRight, CodeXml, Menu, Pause, Play, RotateCcw, X } from 'lucide-react';
 import { AlgorithmMark } from './AlgorithmMark.tsx';
 import { demoCode, frames } from './SortPreview.tsx';
 import { follow, compiler, examplePath, interview, library, problemPath, roadmap, routeFor, visualizer } from './pages.ts';
@@ -93,11 +95,11 @@ function Demo() {
   </section>;
 }
 
-export function Landing({ dark = false, onTheme, onCompiler, onIntent }: {
-  dark?: boolean; onTheme?: (dark: boolean) => void; onCompiler?: () => void; onIntent?: () => void;
+export function Landing({ theme = 'dark', onTheme, onCompiler, onIntent }: {
+  theme?: Theme; onTheme?: (theme: Theme) => void; onCompiler?: () => void; onIntent?: () => void;
 } = {}) {
   const compilerLink = { href: compiler, onClick: onCompiler && follow(onCompiler), onPointerEnter: onIntent, onFocus: onIntent };
-  const [night, setNight] = useState(dark);
+  const [appearance, setAppearance] = useState(theme);
   const [menu, setMenu] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   return <main className="landing">
@@ -106,8 +108,7 @@ export function Landing({ dark = false, onTheme, onCompiler, onIntent }: {
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false); }}>
         <Brand />
         <div className="landing-tools">
-          <button type="button" className="icon-button" aria-label="Dark mode" aria-pressed={night}
-            onClick={() => { setNight(!night); onTheme?.(!night); }}>{night ? <Sun /> : <Moon />}</button>
+          <ThemeButton theme={appearance} onChange={value => { setAppearance(value); onTheme?.(value); }} />
           <a className="button" {...compilerLink}>Open compiler <ArrowUpRight /></a>
           <button type="button" ref={toggle} className="icon-button landing-toggle" aria-controls="landing-links"
             aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button>

@@ -1,39 +1,120 @@
-import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
-import { currentLine, type Playback } from './workspace';
+import { ChevronLeft, ChevronRight, Gauge, Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { currentLine, playbackSpeeds, type Playback, type Replay } from './workspace';
 
-type Props = { playback: Playback; speed: number; onSpeed: (speed: number) => void; onSeek: (index: number) => void; onStep: (direction: number) => void; onPlay: () => void; compact?: boolean };
-const speeds = [[1000, 'Slow'], [560, 'Normal'], [240, 'Fast']] as const;
+type ControlsProps = {
+  replay?: Replay | null; cursor: number; stepIndex: number; playing: boolean; pending?: boolean; watch?: boolean; highlights?: boolean;
+  speed: number; onSpeed: (speed: number) => void; onSeek: (index: number) => void;
+  onStep: (direction: number) => void; onPlay: () => void; onPause: () => void;
+};
 
-export function Timeline({ playback, speed, onSpeed, onSeek, onStep, onPlay, compact = false }: Props) {
-  const { index, replay, playing, pending } = playback;
-  const max = Math.max(0, (replay?.steps.length ?? 1) - 1);
-  const line = currentLine(replay?.steps[index], replay?.steps[index - 1]);
-  const playLabel = playing ? 'Pause' : index === max && max > 0 ? 'Replay' : 'Play';
-
-  return <footer className={'timeline playback-controls' + (compact ? ' timeline-compact' : '')} aria-label="Playback controls">
-    <div className="transport">
-      {!compact && <button className="icon-button desktop-control" aria-label="First step" title="First step" disabled={!index || pending} onClick={() => onSeek(0)}><SkipBack /></button>}
-      <button className="icon-button" aria-label="Previous step" title="Previous step" disabled={!index || pending} onClick={() => onStep(-1)}><ChevronLeft /></button>
-      <button className="button primary play-button" aria-label={playLabel} disabled={!max || pending} onClick={onPlay}>
-        {playLabel === 'Pause' ? <Pause /> : playLabel === 'Replay' ? <RotateCcw /> : <Play />}<span>{playLabel}</span>
+export function PlayerControls({ replay, cursor, stepIndex, playing, pending, watch, highlights, speed, onSpeed, onSeek, onStep, onPlay, onPause }: ControlsProps) {
+  const beats = highlights ? replay?.watch.beats : undefined;
+  const count = beats?.length ?? replay?.steps.length ?? 0;
+  const max = Math.max(0, count - 1);
+  const disabled = !max || pending;
+  const offset = beats?.length ? 1 : 0;
+  const unit = highlights ? 'Highlight' : 'Step';
+  const kind = highlights ? 'event' : 'step';
+  const [started, setStarted] = useState(playing);
+  useEffect(() => { if (playing) setStarted(true); }, [playing]);
+  const label = playing ? 'Pause' : cursor === max && max ? 'Replay' : started && cursor > 0 ? 'Resume' : 'Play';
+  const Icon = playing ? Pause : label === 'Replay' ? RotateCcw : Play;
+  const indexAt = (n: number) => beats?.[n]?.index ?? n;
+  const lineAt = (n: number, index = indexAt(n)) => {
+    const beat = beats?.[n];
+    const step = replay?.steps[index];
+    if (step?.error || step?.exc) return step.l;
+    return beat?.decision?.line ?? beat?.topic?.line ?? currentLine(step, replay?.steps[index - 1]);
+  };
+  const atStart = stepIndex <= indexAt(0);
+  const seek = (n: number) => onSeek(indexAt(n));
+  const [preview, setPreview] = useState<number>();
+  const jumpButton = useRef<HTMLButtonElement>(null);
+  const [jumping, setJumping] = useState(false);
+  const line = lineAt(cursor, stepIndex);
+  const progress = max ? cursor / max * 100 : 0;
+  const text = unit + ' ' + (cursor + offset) + ' of ' + (max + offset);
+  const showPreview = preview !== undefined && preview <= max && !disabled;
+  return <>
+    <div className="player-transport">
+      <button type="button" className="icon-button bookend" aria-label={'First ' + kind} title={'First ' + kind + ' (Home)'}
+        disabled={atStart || pending} onClick={() => seek(0)}><SkipBack /></button>
+      <button type="button" className="icon-button" aria-label={'Previous ' + kind} title={'Previous ' + kind + ' (←)'}
+        disabled={atStart || pending} onClick={() => onStep(-1)}><ChevronLeft /></button>
+      <button type="button" className="player-toggle" aria-label={label} aria-keyshortcuts="K Space"
+        title={label + ' (Space or K)'} disabled={disabled} onClick={onPlay}>
+        <Icon fill={label === 'Replay' ? 'none' : 'currentColor'} /><span>{label}</span>
       </button>
-      <button className="icon-button" aria-label="Next step" title="Next step" disabled={index >= max || pending} onClick={() => onStep(1)}><ChevronRight /></button>
-      {!compact && <button className="icon-button desktop-control" aria-label="Last step" title="Last step" disabled={index >= max || pending} onClick={() => onSeek(max)}><SkipForward /></button>}
+      <button type="button" className="icon-button" aria-label={'Next ' + kind} title={'Next ' + kind + ' (→)'}
+        disabled={cursor >= max || pending} onClick={() => onStep(1)}><ChevronRight /></button>
+      <button type="button" className="icon-button bookend" aria-label={'Last ' + kind} title={'Last ' + kind + ' (End)'}
+        disabled={cursor >= max || pending} onClick={() => seek(max)}><SkipForward /></button>
     </div>
-    <div className="track">
-      <div className="track-meta">
-        <span className="step-count">{replay ? <><strong>{index}</strong><span> / {max}</span><span className="step-unit"> steps</span></> : 'No steps yet'}</span>
-        {replay?.steps[index]?.done && <span className="timeline-done">Complete</span>}
-        {!!line && <span className="timeline-location">Line {line}</span>}
+    <div className="player-track">
+      <div className="player-position">
+        {jumping && !disabled ? <form onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setJumping(false);
+        }} onSubmit={event => {
+          event.preventDefault();
+          seek(Number(new FormData(event.currentTarget).get('position')) - offset);
+          setJumping(false);
+          requestAnimationFrame(() => jumpButton.current?.focus());
+        }}>
+          <input autoFocus name="position" type="number" inputMode="numeric" aria-label={'Go to ' + kind} required
+            defaultValue={cursor + offset} min={offset} max={max + offset} onFocus={event => event.target.select()}
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                setJumping(false);
+                requestAnimationFrame(() => jumpButton.current?.focus());
+              }
+            }} />
+          <button type="submit" onMouseDown={event => event.preventDefault()}>Go</button>
+        </form> : <button type="button" ref={jumpButton} className="jump-position" aria-label={'Jump to ' + kind + ', ' + text}
+          title={text + ' · Click to jump'} disabled={disabled} onClick={() => { onPause(); setJumping(true); }}>
+          <span className="unit">{unit}</span> <strong style={{ minWidth: String(max + offset).length + 'ch' }}>{cursor + offset}</strong> / {max + offset}
+        </button>}
       </div>
-      <div className="scrub-wrap">
-        <input className="playback-scrubber" type="range" aria-label="Playback step" aria-valuetext={index + ' of ' + max} min={0} max={max || 1} disabled={!max || pending} value={index}
-          style={{ '--progress': (max ? index / max * 100 : 0) + '%' } as React.CSSProperties}
-          onChange={event => onSeek(Number(event.target.value))} />
+      <div className="player-range">
+        <input className="playback-scrubber" type="range" aria-label={watch ? 'Watch ' + kind : 'Playback step'}
+          aria-valuetext={text + (line ? ', line ' + line : '')} min={0} max={max || 1} value={cursor} disabled={disabled}
+          style={{ '--progress': progress + '%' } as CSSProperties}
+          onChange={event => seek(Number(event.target.value))} onPointerDown={onPause}
+          onPointerMove={event => {
+            const box = event.currentTarget.getBoundingClientRect();
+            const fraction = (event.clientX - box.left - 8) / Math.max(1, box.width - 16);
+            setPreview(Math.round(Math.max(0, Math.min(1, fraction)) * max));
+          }} onPointerUp={event => { if (event.pointerType !== 'mouse') setPreview(undefined); }}
+          onPointerLeave={() => setPreview(undefined)} onBlur={() => setPreview(undefined)}
+          onKeyDown={event => {
+            if (event.key === ' ') {
+              event.preventDefault();
+              if (!event.repeat) onPlay();
+            }
+          }} />
+        {showPreview && <span className="seek-preview" aria-hidden="true" style={{ left: preview / max * 100 + '%' }}>
+          {unit} {preview + offset}{lineAt(preview) ? ' · Line ' + lineAt(preview) : ''}
+        </span>}
       </div>
+      <span className="player-location">{cursor === max && max > 0 ? 'End' : line ? 'Line ' + line : ''}</span>
     </div>
-    <label className="speed"><span>Speed</span><select aria-label="Playback speed" value={speed} onChange={event => onSpeed(Number(event.target.value))}>
-      {speeds.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-    </select></label>
+    <label className="player-speed" title="Playback speed ([ slower, ] faster)">
+      <Gauge aria-hidden="true" />
+      <select aria-label="Playback speed" value={speed} onChange={event => onSpeed(Number(event.target.value))}>
+        {playbackSpeeds.map(value => <option key={value} value={value}>{Math.round(2240 / value) / 4}×</option>)}
+      </select>
+    </label>
+  </>;
+}
+
+type Props = Omit<ControlsProps, 'replay' | 'stepIndex' | 'cursor' | 'playing' | 'pending' | 'watch' | 'highlights'> & { playback: Playback; exit?: ReactNode };
+
+export function Timeline({ playback, exit, ...actions }: Props) {
+  return <footer className="timeline playback-controls" aria-label="Playback controls">
+    <PlayerControls key={playback.replay?.id} replay={playback.replay} cursor={playback.index} stepIndex={playback.index}
+      playing={playback.playing} pending={playback.pending} {...actions} />
+    {exit}
   </footer>;
 }

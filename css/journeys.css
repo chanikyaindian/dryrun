@@ -45,7 +45,6 @@
   .write-toolbar .visual-picker-content { inset-block-start: 100%; inset-inline-end: 8px; }
   .write-toolbar .button { min-height: var(--control-compact); padding-inline: var(--space-2); font-size: 12px; }
   .prediction, .predict-trigger { grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
-  .track-meta .timeline-location { display: none; }
 }
 .catalog-recovery { display: flex; flex-wrap: wrap; gap: 8px; }
 

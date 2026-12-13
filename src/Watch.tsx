@@ -1,8 +1,9 @@
 import { FlowValues } from './FlowValues';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ChevronLeft, ChevronRight, CodeXml, ListTree, Maximize, Minimize, Minus, Pause, Play, Plus, RotateCcw, Settings2, Variable } from 'lucide-react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { PlayerControls } from './Timeline';
+import { CodeXml, Download, ListTree, Maximize, Minimize, Minus, Plus, Settings2, Variable } from 'lucide-react';
 import { crossing, traceTiming } from '../js/views/motion.js';
-import { rp } from '../js/views/basic.js';
+import { collectionView, rp } from '../js/views/basic.js';
 import { displayEdges, graphLayout } from '../js/views/graph-layout.js';
 import { kind, netOf, pointLayout } from '../js/views/structures.js';
 import { arrayPointers, beatPosition, isAtom, linkedNodes, matrixRows, readIndices, scopeValue, searchState, type Beat, type Network, type Scene } from './watchModel';
@@ -274,8 +275,20 @@ function ValueScene({ replay, scene, step, beat, moving, speed }: { replay: Repl
       </table>
     </div>;
   }
+  if (value.k === 's' || value.k === 't') {
+    const prior = beat && replay.steps[beat.index] === step ? replay.steps[beat.index - 1] : undefined;
+    const { members, removed, description } = collectionView(step.H, value, prior?.H[scene.id!], prior?.H);
+    return <div ref={host} className="collection" data-kind={value.k} aria-label={scene.name}>
+      <small>{description}</small>
+      <div className="members">{members.map(({ label, entry, added }: { label: string; entry: unknown; added: boolean }, i: number) =>
+        <code key={i} data-cue={added || beat?.entries?.includes(entry) ? '' : undefined}>
+          {label}{value.k === 't' && <small>{i}</small>}
+        </code>)}</div>
+      {removed.length > 0 && <small>Removed {removed.join(', ')}</small>}
+    </div>;
+  }
   return <div ref={host}><ol className="watch-values" aria-label={scene.name}>{value.v.map((entry, i) => <li key={i} data-cue={beat?.entries?.includes(entry) ? '' : undefined}>
-    {value.k !== 's' && <span>{i}</span>}<code>{rp(step.H, entry)}</code>
+    <span>{i}</span><code>{rp(step.H, entry)}</code>
   </li>)}</ol></div>;
 }
 
@@ -351,17 +364,17 @@ function LinkedScene({ scene, step, beat, moving, speed, pointers, changes }: {
         const arc = y1 === y2;
         const secondary = link.field === 'random' || link.field === 'prev';
         const rise = pointers && direction < 0 && !secondary ? -76 : secondary ? -52 : -44;
-        const straight = pointers && !tree && link.field === 'next' && x2 - x1 === 106;
+        const straight = !tree && arc && link.field === 'next' && Math.abs(x2 - x1) === 106;
         const path = node.id === link.to ? `M${x1 - 16} ${y1 - 17} C${x1 - 36} ${y1 - 57} ${x1 + 36} ${y1 - 57} ${x1 + 16} ${y1 - 19}` :
-          straight ? `M${x1 + 31} ${y1} H${x2 - 35}` : arc ?
+          straight ? `M${x1 + direction * 31} ${y1} H${x2 - direction * 35}` : arc ?
           `M${x1 + direction * 29} ${y1 - 9} Q${(x1 + x2) / 2} ${y1 + rise} ${x2 - direction * 33} ${y2 - 9}` :
           `M${x1} ${y1 + 18} L${x2} ${y2 - 21}`;
         const active = Boolean(changes?.[node.id]?.includes(link.field) || (beat?.link?.from === node.id && beat.link.field === link.field));
         return [<g key={node.id + link.field}>
           <path className="linked-edge" pathLength={active && !secondary ? 1 : undefined} d={path} markerEnd="url(#linked-tip)"
             data-active={active} data-secondary={secondary} data-cue={active ? '' : undefined}><title>{link.field}</title></path>
-          {(tree || secondary) && <text className="linked-side" textAnchor={arc ? 'middle' : direction < 0 ? 'end' : 'start'}
-            x={(x1 + x2) / 2 + (arc ? 0 : direction * 10)} y={arc ? y1 + rise / 2 - 8 : (y1 + y2) / 2 - 4}>{link.field}</text>}
+          {(straight || tree || secondary) && <text className="linked-side" textAnchor={arc ? 'middle' : direction < 0 ? 'end' : 'start'}
+            x={(x1 + x2) / 2 + (arc ? 0 : direction * 10)} y={straight ? y1 - 8 : arc ? y1 + rise / 2 - 8 : (y1 + y2) / 2 - 4}>{link.field}</text>}
         </g>];
       }))}
       {shown.map(node => {
@@ -371,6 +384,8 @@ function LinkedScene({ scene, step, beat, moving, speed, pointers, changes }: {
         return <g key={node.id} transform={`translate(${x} ${y})`} className="linked-node" data-active={active} data-cue={active ? '' : undefined}>
           <title>{node.label}</title><rect x="-31" y="-18" width="62" height="36" rx="6" />
           <text textAnchor="middle" dy=".35em">{node.label.length > 7 ? node.label.slice(0, 6) + '…' : node.label}</text>
+          {!tree && step.H[node.id]?.v.some(field => Array.isArray(field) && field[0] === 'next' && field[1] === null) &&
+            <text className="null-link" y={names ? 52 : 36} textAnchor="middle">next → None</text>}
           {names && <text className="linked-pointer" textAnchor="middle" y={tree ? -26 : 34}>{names}</text>}
         </g>;
       })}
@@ -379,8 +394,10 @@ function LinkedScene({ scene, step, beat, moving, speed, pointers, changes }: {
   </div>;
 }
 
+const LectureExport = lazy(() => import('./LectureExport'));
 type Props = {
-  active: boolean; replay: Replay | null; index: number; playing: boolean; motion: boolean; speed: number;
+  exportView?: PlaybackView;
+  expand: RefObject<HTMLButtonElement | null>; active: boolean; replay: Replay | null; index: number; playing: boolean; motion: boolean; speed: number;
   allSteps: boolean; onDetail: (allSteps: boolean) => void;
   onMove: (direction: number) => void; onSeek: (index: number) => void; onPlay: () => void;
   onFullscreen: (fullscreen: boolean) => void;
@@ -398,11 +415,12 @@ type Props = {
   onStack: () => void; onVariables: () => void;
 };
 
-export function Watch({ active, replay, index, playing, motion, speed, onMove, onSeek, onPlay, onFullscreen, onSpeed, onWrite, onInterview, onExamples,
-  onPause, onInspect, allSteps, onDetail, showStack, showVariables, pinned, onPin, hiddenVariables, onHideVariable, onRestoreVariables, desktop, onStack, onVariables, selection, onSelection }: Props) {
+export function Watch(props: Props) {
+  const { expand, active, replay, index, playing, motion, speed, onMove, onSeek, onPlay, onFullscreen, onSpeed, onWrite, onInterview, onExamples,
+  onPause, onInspect, allSteps, onDetail, showStack, showVariables, pinned, onPin, hiddenVariables, onHideVariable, onRestoreVariables, desktop, onStack, onVariables, selection, onSelection, exportView } = props;
+  const [exportOpen, setExportOpen] = useState(false);
   const surface = useRef<HTMLElement>(null);
   const settings = useRef<HTMLDetailsElement>(null);
-  const expand = useRef<HTMLButtonElement>(null);
   const native = useRef(false);
   const requested = useRef(false);
   const [full, setFull] = useState(false);
@@ -430,9 +448,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
   const topicReady = Boolean(topicView && (scene?.nodeClass || topicView.grid || topicView.heap || topicView.trie ||
     topicView.ranges?.length || topicView.rows?.length || topicView.facts?.length));
   const count = allSteps ? replay?.steps.length ?? 0 : beats.length;
-  const first = allSteps ? 0 : beats[0]?.index ?? 0;
   const cursor = allSteps ? index : Math.max(0, position);
-  const canPlay = count > 1;
   const done = cursor >= count - 1;
   const canOpenOutput = beat?.kind === 'output' || (done && Boolean(step?.out));
   const decision = beat?.decision ?? (!allSteps && model ? nearest?.decision : undefined);
@@ -446,7 +462,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     : beat?.kind === 'visit' ? 'Node visited' : beat?.kind === 'component' ? 'Component saved'
     : beat?.kind === 'write' ? 'State update' : beat?.kind === 'link' ? 'Link update' : beat?.kind === 'error' ? 'Exception'
     : beat?.kind === 'output' ? 'Output' : done && step?.done ? 'Finished' : allSteps ? 'Execution step' : 'Playback';
-  const showingTree = view === 'calls';
+  const showingTree = (exportView ?? view) === 'calls';
   const canZoom = !showingTree && selection === null && scene?.kind === 'graph';
   const picked = useMemo(() => pickedValues(step, selection), [step, selection]);
   const scalars = picked.filter(([, value]) => !(value && typeof value === 'object' && (value.r || value.f)));
@@ -529,7 +545,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
       else if (native.current) leave();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || exportOpen) return;
       if (event.key === 'Escape') { event.preventDefault(); leave(); }
       if (event.key === 'Tab') {
         const controls = [...(surface.current?.querySelectorAll<HTMLElement>(
@@ -548,11 +564,11 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
       document.removeEventListener('fullscreenchange', change);
       document.removeEventListener('keydown', key);
     };
-  }, [full, onFullscreen]);
+  }, [full, onFullscreen, exportOpen]);
 
   useLayoutEffect(() => {
-    if (active) surface.current?.focus({ preventScroll: true });
-  }, [active]);
+    if (active && !exportView) surface.current?.focus({ preventScroll: true });
+  }, [active, exportView]);
   const executedLine = step?.error || step?.exc ? step.l :
     beat?.decision?.line ?? beat?.topic?.line ?? replay?.steps[index - 1]?.l;
   const snippet = executedLine ? lines[executedLine - 1]?.trim() : undefined;
@@ -572,8 +588,21 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
       <div className="scene-body">
         <div className="watch-step-panel">
           <div className="watch-step-header">
-            <PlaybackTabs id="watch-view" view={view} onChange={setView} />
+            {!exportView && <PlaybackTabs id="watch-view" view={view} onChange={setView} />}
             <h2 tabIndex={-1}>{title}</h2>
+            <div className="watch-panel-tools">
+              {!exportView && <button className="watch-icon download-watch" type="button" title="Download animation as GIF"
+                aria-label="Download animation" disabled={count < 2} onClick={() => { onPause(); setExportOpen(true); }}>
+                <Download /><span>Download</span></button>}
+              {canZoom && <div className="watch-zoom">
+                <button type="button" className="watch-icon" title="Zoom out" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .25))}><Minus /></button>
+                <button type="button" className="zoom-reset" title="Reset zoom" aria-label={'Reset zoom, currently ' + Math.round(zoom * 100) + '%'} onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
+                <button type="button" className="watch-icon" title="Zoom in" aria-label="Zoom in" disabled={zoom >= 2} onClick={() => setZoom(value => Math.min(2, value + .25))}><Plus /></button>
+              </div>}
+              <button type="button" className="watch-icon fullscreen-variable-toggle" aria-label="Show variables" title={showVariables ? 'Hide variables' : 'Show variables'}
+                disabled={!step} aria-pressed={showVariables} aria-controls={showVariables ? 'watch-variables' : undefined}
+                onClick={onVariables}><Variable />{desktop && <span>Variables</span>}</button>
+            </div>
           </div>
           <div className="watch-explanation">
             {caption}
@@ -645,36 +674,20 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
         </ol>
       </section>}
     </aside>}
+    {exportOpen && replay && !exportView && <Suspense fallback={<span role="status">Opening export…</span>}>
+      <LectureExport key={replay.id} title={title} count={count} speed={speed} highlights={!allSteps}
+        close={() => setExportOpen(false)} renderFrame={frame => <Watch {...props} exportView={view}
+          index={allSteps ? frame : beats[frame].index} motion={false} playing={false} desktop
+          expand={{ current: null }} onFullscreen={() => {}} showVariables={false} showStack={false} />} />
+    </Suspense>}
     <div className="watch-dock playback-controls" role="group" aria-label="Watch playback">
-      <div className="watch-transport">
-        <button type="button" className="watch-icon watch-step" title={allSteps ? 'Previous step' : 'Previous event'} aria-label={allSteps ? 'Previous step' : 'Previous event'} disabled={!count || index <= first} onClick={() => onMove(-1)}><ChevronLeft /></button>
-        <button type="button" className="watch-play" aria-label={playing ? 'Pause' : done && canPlay ? 'Replay' : 'Play'}
-          title={playing ? 'Pause' : done && canPlay ? 'Replay' : 'Play'} disabled={!canPlay} onClick={onPlay}>
-          {playing ? <Pause /> : done ? <RotateCcw /> : <Play />}
-        </button>
-        <button type="button" className="watch-icon watch-step" title={allSteps ? 'Next step' : 'Next event'} aria-label={allSteps ? 'Next step' : 'Next event'} disabled={done} onClick={() => onMove(1)}><ChevronRight /></button>
-      </div>
-      <div className="watch-track">
-        <input className="playback-scrubber" type="range" aria-label={allSteps ? 'Watch step' : 'Watch event'} min="0" max={Math.max(1, count - 1)} value={cursor} disabled={!canPlay}
-          aria-valuetext={allSteps ? `Step ${cursor} of ${Math.max(0, count - 1)}` : `Highlight ${count ? cursor + 1 : 0} of ${count}`}
-          style={{ '--progress': (canPlay ? cursor / (count - 1) * 100 : 0) + '%' } as CSSProperties}
-          onChange={event => { const target = Number(event.target.value); onSeek(allSteps ? target : beats[target].index); }} />
-        <span className="watch-count">{allSteps ? cursor : count ? cursor + 1 : 0}<span> / {allSteps ? Math.max(0, count - 1) : count}</span></span>
-      </div>
-      <div className="watch-tools">
+      <PlayerControls key={String(replay?.id) + allSteps} replay={replay} cursor={cursor} stepIndex={index} playing={playing}
+        watch highlights={!allSteps} speed={speed} onSpeed={onSpeed} onPlay={onPlay} onPause={onPause}
+        onSeek={onSeek} onStep={onMove} />
         <select className="watch-detail" aria-label="Playback detail" value={allSteps ? 'steps' : 'highlights'} onChange={event => onDetail(event.target.value === 'steps')}>
           <option value="steps">All steps</option><option value="highlights">Highlights</option>
         </select>
-        <select className="watch-speed" aria-label="Playback speed" value={speed} onChange={event => onSpeed(Number(event.target.value))}>
-          <option value={1000}>Slow</option><option value={560}>Normal</option><option value={240}>Fast</option>
-        </select>
-        {canZoom && <div className="watch-zoom">
-          <button type="button" className="watch-icon" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .25))}><Minus /></button>
-          <button type="button" className="watch-icon" aria-label="Zoom in" disabled={zoom >= 2} onClick={() => setZoom(value => Math.min(2, value + .25))}><Plus /></button>
-        </div>}
-        <button type="button" className="watch-icon fullscreen-variable-toggle" aria-label="Show variables" title="Show variables"
-          disabled={!step} aria-pressed={showVariables} aria-controls={showVariables ? 'watch-variables' : undefined}
-          onClick={onVariables}><Variable />{desktop && <span>Variables</span>}</button>
+      <div className="watch-tools">
         <details className="watch-view" ref={settings} onKeyDown={event => {
           if (event.key !== 'Escape' || !event.currentTarget.open) return;
           event.preventDefault();
@@ -694,8 +707,11 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
             <button type="button" className="button neutral compact" onClick={() => { if (full) leave(); onWrite(); }}><CodeXml />Custom code</button>
           </div>
         </details>
-        {full ? <button type="button" className="watch-icon watch-exit" aria-label="Exit fullscreen" title="Exit fullscreen (Esc)" onClick={leave}><Minimize />{desktop && <span>Exit</span>}</button> :
-          <button ref={expand} type="button" className="watch-icon" aria-label="Fullscreen" title="Fullscreen" disabled={!step} onClick={enter}><Maximize /></button>}
+        <button ref={expand} type="button" className="button expand-action watch-expand" aria-keyshortcuts="F"
+          aria-label={full ? 'Exit fullscreen' : 'Fullscreen'} title={full ? 'Exit full screen (Esc or F)' : 'Full screen (F)'}
+          disabled={!full && !step} onClick={full ? leave : enter}>
+          {full ? <Minimize /> : <Maximize />}<span>{full ? 'Exit' : 'Full screen'}</span>
+        </button>
       </div>
     </div>
   </main>;

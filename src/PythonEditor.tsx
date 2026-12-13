@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, CodeXml, Copy, Download, Minus, Plus, Search } from 'lucide-react';
+import { Check, CodeXml, Copy, Play, Minus, Plus, Search } from 'lucide-react';
 import { EditorState, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, drawSelection, highlightActiveLineGutter, keymap, lineNumbers, placeholder, type DecorationSet } from '@codemirror/view';
 import { foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, bracketMatching, syntaxHighlighting } from '@codemirror/language';
@@ -30,7 +30,7 @@ const decorations = StateField.define<DecorationSet>({
 });
 const theme = EditorView.theme({
   '&': { height: '100%', fontSize: 'inherit', background: 'var(--editor)', color: '#e5eaff' },
-  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.72', overflow: 'auto' },
+  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.72', overflow: 'auto', scrollbarWidth: 'none' },
   '.cm-content': { padding: '17px 0', caretColor: '#eff2ff' },
   '.cm-line': { paddingLeft: '12px' },
   '.cm-gutters': { background: 'var(--editor)', color: '#9ba8d4', border: '0' },
@@ -59,7 +59,7 @@ const syntax = HighlightStyle.define([
 
 type Props = {
   title: string; source: string; readOnly: boolean; onChange: (value: string) => void; onRun: () => void;
-  step?: Step; previous?: Step;
+  step?: Step; previous?: Step; pending: boolean;
 };
 
 export function PythonEditor(props: Props) {
@@ -143,19 +143,10 @@ export function PythonEditor(props: Props) {
     try { await navigator.clipboard.writeText(props.source); setFeedback('Copied'); }
     catch { setFeedback('Copy failed'); }
   }
-  function download() {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([props.source], { type: 'text/plain;charset=utf-8' }));
-    link.download = props.title === 'main.py' ? props.title : props.title.replace(/[^a-z0-9]+/gi, '_').toLowerCase() + '.py';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  }
-
   return <>
     {!props.readOnly && <div className="pane-header editor-heading">
       <div className="pane-title"><CodeXml /><h2 tabIndex={-1} title={props.title}>{props.title}</h2></div>
       <div className="editor-tools" role="group" aria-label="Editor tools">
-        <span className="editor-language">Python 3.13</span>
         <div className="editor-size" role="group" aria-label="Editor font size">
           <button type="button" title="Decrease font size" aria-label="Decrease font size" disabled={size <= 11} onClick={() => setSize(size - 1)}><Minus /></button>
           <button type="button" title="Reset font size" aria-label={'Reset font size, currently ' + size + ' pixels'} onClick={() => setSize(14)}>{size}</button>
@@ -165,7 +156,10 @@ export function PythonEditor(props: Props) {
           onClick={() => { if (editor.current) openSearchPanel(editor.current); }}><Search /></button>
         <button type="button" className="icon-button" title="Copy Python code" aria-label="Copy Python code" disabled={!props.source} onClick={copy}>
           {feedback === 'Copied' ? <Check /> : <Copy />}</button>
-        <button type="button" className="icon-button" title="Download Python file" aria-label="Download Python file" disabled={!props.source} onClick={download}><Download /></button>
+        <button type="button" className="editor-run" title="Run Python (Ctrl or Cmd + Enter)" aria-label="Run Python"
+          aria-keyshortcuts="Control+Enter Meta+Enter" disabled={!props.source.trim() || props.pending} onClick={props.onRun}>
+          <Play fill="currentColor" aria-hidden="true" />
+        </button>
         <span className="editor-feedback" role="status">{feedback}</span>
       </div>
     </div>}

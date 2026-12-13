@@ -407,6 +407,9 @@ print(height(9))`);
   await expect.poll(async () => Number(await activeCall.getAttribute('data-call-id'))).toBeGreaterThan(89);
   expect(await labels.count()).toBeGreaterThan(90);
   await expect(tree.locator('.call-link')).toHaveCount((await labels.count()) - 1);
+  const connectors = await tree.locator('.call-link').evaluateAll(paths =>
+    paths.map(path => path.getAttribute('d')?.replace(/[^A-Za-z]/g, '')));
+  expect(connectors.every(commands => commands === 'MVHV')).toBe(true);
   await expect.poll(async () => (await activeCall.locator('text').boundingBox())!.height).toBeGreaterThanOrEqual(11);
   await expect.poll(async () => viewport.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
 

@@ -12,9 +12,23 @@ export function frameVariables(step?: Step, previous?: Step, scope: number | nul
   const prior = previous?.F[index]?.n === frame?.n ? previous?.F[index] : undefined;
   return Object.entries(frame?.v ?? {}).filter(([, value]) => !(value && typeof value === 'object' && value.f)).map(([name, value]) => {
     const shown = rp(step!.H, value);
-    const changed = Boolean(previous && (!prior || !Object.hasOwn(prior.v, name) || rp(previous.H, prior.v[name]) !== shown));
-    return { name, value, shown, changed };
+    const before = previous && prior && Object.hasOwn(prior.v, name) ? rp(previous.H, prior.v[name]) : undefined;
+    return { name, value, shown, before, changed: Boolean(previous && before !== shown) };
   });
+}
+
+type Variable = ReturnType<typeof frameVariables>[number];
+
+export function ValueChange({ before, shown, changed }: Pick<Variable, 'before' | 'shown' | 'changed'>) {
+  return <code className="value-change">{changed && <span title={before}>{before === undefined ? 'New' : before + ' →'}</span>} {shown}</code>;
+}
+
+export function useVisibleValues(all: Variable[]) {
+  const [changesOnly, setChangesOnly] = useState(false);
+  const changes = all.filter(item => item.changed);
+  const filter = <button type="button" className="variable-filter" aria-pressed={changesOnly}
+    onClick={() => setChangesOnly(value => !value)}>Changes only ({changes.length})</button>;
+  return { filter, changesOnly, values: changesOnly ? changes : all };
 }
 
 export type VariableVisibility = {
@@ -43,8 +57,9 @@ export function Inspector({ step, previous, tab: selected, setTab, onClose, focu
   const [scope, setScope] = useState<number | null>(null);
   const [copyStatus, setCopyStatus] = useState('');
   const currentScope = scope !== null && scope < (step?.F.length ?? 0) ? scope : null;
-  const variables = tab === 'variables' ? frameVariables(step, previous, currentScope).filter(({ name }) => !hiddenVariables.has(name)) : [];
+  const all = tab === 'variables' ? frameVariables(step, previous, currentScope).filter(({ name }) => !hiddenVariables.has(name)) : [];
 
+  const { values: variables, filter, changesOnly } = useVisibleValues(all);
   return <section className="pane inspector" id="inspector-region" aria-label="Inspector">
     <div className="pane-header inspector-header">
       <div className="inspector-tabs" role="tablist" aria-label="Inspector sections">
@@ -69,10 +84,11 @@ export function Inspector({ step, previous, tab: selected, setTab, onClose, focu
           <option value="current">Current frame</option>
           {step.F.map((item, index) => <option value={index} key={index}>{item.n === '<module>' ? 'Main program' : item.n + ' · frame ' + (index + 1)}</option>)}
         </select></label>}
+        {filter}
         {hiddenVariables.size > 0 && <button type="button" className="variable-restore" onClick={onRestoreVariables}>Restore hidden</button>}
-        {!variables.length && <p className="pane-empty">{hiddenVariables.size ? 'No visible variables in this frame.' : 'Variables appear as the code runs.'}</p>}
+        {!variables.length && <p className="pane-empty">{changesOnly ? 'No visible changes this step.' : hiddenVariables.size ? 'No visible variables in this frame.' : 'Variables appear as the code runs.'}</p>}
         {variables.length > 0 && <div className="variable-head" aria-hidden="true"><span>Name</span><span>Value</span></div>}
-        <div className="variable-grid">{variables.map(({ name, value, shown, changed }) => {
+        <div className="variable-grid">{variables.map(({ name, value, shown, before, changed }) => {
           const bitValue = typeof value === 'number' && Number.isSafeInteger(value) ||
             value && typeof value === 'object' && /^-?\d+$/.test(value.p ?? '');
           const visual = Boolean(typeof value === 'string' && value.length > 1 && value.length <= 80 ||
@@ -81,7 +97,7 @@ export function Inspector({ step, previous, tab: selected, setTab, onClose, focu
           return <div key={name} className="variable-row"><button type="button" className="variable" disabled={!visual} aria-pressed={visual ? focus === name : undefined}
             title={shown} onClick={() => onFocus(name)}>
             <span className="variable-name">{changed && <i className="change-dot" aria-label="Changed" />}{name}</span>
-            <code>{shown}</code>{visual && <ChevronRight />}
+            <ValueChange before={before} shown={shown} changed={changed} />{visual && <ChevronRight />}
           </button><HideVariableButton name={name} onHide={onHideVariable} /></div>;
         })}</div>
       </>}

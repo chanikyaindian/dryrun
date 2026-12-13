@@ -75,8 +75,9 @@ export function currentLine(step?: Step, previous?: Step) {
   return step.error || step.exc ? step.l : previous?.l || step.l;
 }
 
+export type Theme = 'light' | 'dark' | 'pure-dark';
 export type Preferences = {
-  speed: number; explicitStack?: boolean; watchVariables?: boolean; dark?: boolean;
+  speed: number; explicitStack?: boolean; watchVariables?: boolean; theme: Theme;
   watchSteps?: boolean; inspectFullscreenVariables?: boolean;
 };
 export function readStored<T>(key: string, fallback: T): T {
@@ -86,14 +87,19 @@ export function readStored<T>(key: string, fallback: T): T {
 export function saveStored<T>(key: string, value: T) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private browsing or storage quota */ }
 }
+// Milliseconds per step, from half speed to three times the normal pace.
+export const playbackSpeeds = [1120, 747, 560, 373, 280, 187] as const;
 export const preferencesKey = 'dryrun.workspace.v1';
 export function loadPreferences(): Preferences {
-  const saved = readStored<Partial<Preferences> & { watchFullscreenVariables?: boolean }>(preferencesKey, {});
+  const saved = readStored<Partial<Preferences> & { watchFullscreenVariables?: boolean; dark?: boolean }>(preferencesKey, {});
+  const speed = saved.speed === 1000 ? 1120 : saved.speed === 240 ? 280 : saved.speed;
   return {
     explicitStack: saved.explicitStack === true,
-    watchVariables: saved.watchVariables === true || saved.watchFullscreenVariables === true, dark: saved.dark === true,
+    watchVariables: saved.watchVariables === true || saved.watchFullscreenVariables === true,
+    theme: saved.theme === 'pure-dark' || saved.theme === 'light' ? saved.theme
+      : saved.theme === 'dark' || saved.dark !== false ? 'dark' : 'light',
     watchSteps: typeof saved.watchSteps === 'boolean' ? saved.watchSteps : undefined,
     inspectFullscreenVariables: saved.inspectFullscreenVariables === true,
-    speed: [1000, 560, 240].includes(saved.speed ?? 0) ? saved.speed! : 560,
+    speed: playbackSpeeds.find(ms => ms === speed) ?? 560,
   };
 }

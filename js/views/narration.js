@@ -12,7 +12,19 @@ export function explain(step, previous, frame, changes, lines) {
   if (step.handled) return 'The except block handles ' + step.handled + '.';
   if (step.cleanup) return 'The finally block runs during cleanup.';
   if (step.tryElse) return 'The try block completed, so its else block runs.';
-  if (step.done) return step.out ? 'The run is complete. The result is in Output.' : 'The run is complete.';
+  if (step.done) {
+    if (previous && step.out !== previous.out && step.out.startsWith(previous.out)) {
+      const last = step.out.slice(previous.out.length).trim();
+      return last ? 'The final line prints ' + short(last) + '.' : 'The final line prints a blank line.';
+    }
+    const assignment = previous && /^([a-zA-Z_]\w*)\s*=\s*([a-zA-Z_]\w*)$/.exec(code(lines[previous.l - 1] || ''));
+    if (assignment && Object.hasOwn(frame.v, assignment[1])) {
+      const [, name, source] = assignment;
+      const verb = frame.v[name]?.r ? ' now points to the same object as ' : ' takes the value of ';
+      return name + verb + source + '. The run is complete.';
+    }
+    return step.out ? 'The run is complete. The result is in Output.' : 'The run is complete.';
+  }
   if (!previous) return 'Press Play or take the first step to start this run.';
   if (step.out !== previous.out) {
     const printed = step.out.slice(previous.out.length).trim();
