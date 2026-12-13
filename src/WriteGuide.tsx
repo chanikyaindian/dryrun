@@ -10,6 +10,7 @@ type ToolbarProps = {
   selection: VisualSelection; onSelection: (selection: VisualSelection) => void;
 };
 type ConsoleProps = {
+  study?: import('react').ReactNode;
   elapsed?: number; pending: boolean; pendingMessage: string; error: string; output?: string;
   terminalOutput: string;
   prompt: { limit: number; send: (line: string) => boolean } | null;
@@ -32,7 +33,7 @@ export function WriteToolbar({ source, pending, onRun, onStop, onExitFullscreen,
   </div>;
 }
 
-export function WriteConsole({ elapsed, pending, pendingMessage, error, output, terminalOutput, prompt }: ConsoleProps) {
+export function WriteConsole({ study, elapsed, pending, pendingMessage, error, output, terminalOutput, prompt }: ConsoleProps) {
   const terminal = useRef<HTMLDivElement>(null);
   const stdin = useRef<HTMLInputElement>(null);
   const follow = useRef(true);
@@ -47,7 +48,7 @@ export function WriteConsole({ elapsed, pending, pendingMessage, error, output, 
       follow.current = true;
       setAwayFromLatest(false);
     }
-    if (terminal.current && (follow.current || prompt)) terminal.current.scrollTop = terminal.current.scrollHeight;
+    if (terminal.current && (follow.current || prompt)) terminal.current.scrollTop = transcript || prompt ? terminal.current.scrollHeight : 0;
   }, [transcript, prompt]);
   useLayoutEffect(() => {
     if (!prompt) return;
@@ -74,6 +75,7 @@ export function WriteConsole({ elapsed, pending, pendingMessage, error, output, 
       follow.current = scrollHeight - scrollTop - clientHeight <= 24;
       setAwayFromLatest(!follow.current);
     }}>
+      {study && !pending && !error && output === undefined && !transcript ? study :
       <div className={transcript || error ? 'terminal-transcript' : 'terminal-empty'} role="log">
         {transcript && <pre>{transcript}</pre>}
         {pending && !transcript && !prompt && <p className="console-progress">{pendingMessage}</p>}
@@ -84,9 +86,9 @@ export function WriteConsole({ elapsed, pending, pendingMessage, error, output, 
             <><strong>Run code to see output here.</strong>
               <p>Choose Visualize to step through each line, or Watch for a guided replay.</p></>}
         </>}
-      </div>
+      </div>}
     </div>
-    {awayFromLatest && !prompt && <button className="button neutral compact terminal-jump" type="button" onClick={() => {
+    {awayFromLatest && transcript && !prompt && <button className="button neutral compact terminal-jump" type="button" onClick={() => {
       const body = terminal.current;
       if (!body) return;
       follow.current = true;

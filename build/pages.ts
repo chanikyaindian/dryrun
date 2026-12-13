@@ -1,6 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { origin, pages, compiler, interview, examples, examplePath, topics, pageSchema } from '../src/pages.ts';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { HomeStudy, StudyNote, StudyPage } from '../src/Study.tsx';
+import { origin, roadmap, visualizer, pages, compiler, interview, examples, examplePath, topics, pageSchema } from '../src/pages.ts';
 import { SAMPLES } from '../js/samples.js';
 import { interviewCatalog } from '../js/interview-catalog.js';
 
@@ -19,8 +22,13 @@ export function buildPages(out: string) {
     const content = sample ? `<pre><code>${escape(SAMPLES[sample])}</code></pre><a href="${path}#inspect">Visualize ${escape(sample)}</a>` :
       path === interview ? '<ol>' + interviewCatalog.map(([, name, slug, difficulty, topic]) =>
         `<li><a href="${interview}#write?lesson=${encodeURIComponent(String(slug))}">${escape(String(name))}</a> · ${escape(String(topic))} · ${difficulty}</li>`).join('') + '</ol>' :
-      (path === compiler ? '<h2>How to use the Python editor</h2><p>Choose Run code for console output, Visualize to follow each line, or Watch for a guided replay. Press Ctrl or Command and Enter to run.</p>' : '') +
-      '<h2>Python algorithm examples</h2><ul>' + links + '</ul>';
+      path === '/' ? '<h2>Python algorithm examples</h2><ul>' + links + '</ul>' : '';
+    const guide = path === roadmap || path === visualizer;
+    const extra = sample || path === compiler ? renderToStaticMarkup(createElement(StudyNote, { sample }))
+      : path === '/' ? renderToStaticMarkup(createElement(HomeStudy)) : '';
+    const body = guide ? renderToStaticMarkup(createElement(StudyPage, { path })) :
+      `<main class="boot-page">${nav}<h1>${escape(heading)}</h1><p>${escape(description)}</p>
+      <noscript>Enable JavaScript to run Python or play an animation.</noscript>${content}${extra}</main>`;
     const data = pageSchema({ path, title, heading, description });
     const head = `<title>${escape(title)}</title>
     <meta name="description" content="${escape(description)}">
@@ -38,9 +46,8 @@ export function buildPages(out: string) {
     <meta name="twitter:card" content="summary_large_image">
     <script type="application/ld+json">${JSON.stringify(data).replaceAll('<', '\\u003c')}</script>`;
     const html = shell.replace(/<meta name="description"[^>]*>\s*<title>.*?<\/title>/, () => head)
-      .replace('<div id="root"></div>', () => `<div id="root"><main class="boot-page">${nav}<h1>${escape(heading)}</h1><p>${escape(description)}</p>
-      <noscript>Enable JavaScript to run Python or play an animation.</noscript>${content}</main></div>`);
-    if (!html.includes('rel="canonical"') || !html.includes('class="boot-page"')) throw Error('Missing page template');
+      .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);
+    if (!html.includes('rel="canonical"') || !html.includes('<main class=')) throw Error('Missing page template');
     mkdirSync(join(out, path), { recursive: true });
     writeFileSync(join(out, path, 'index.html'), html);
   }

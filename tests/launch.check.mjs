@@ -11,7 +11,7 @@ const origin = 'https://dryrun.maaya.tech';
 
 test('published URLs have matching static content, metadata and working internal links', () => {
   const urls = [...read('dist/sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url);
-  assert.equal(new Set(urls).size, Object.keys(SAMPLES).length + 3);
+  assert.equal(new Set(urls).size, Object.keys(SAMPLES).length + 5);
   assert.ok(read('dist/robots.txt').includes(origin + '/sitemap.xml'));
   const titles = new Set(), descriptions = new Set();
   for (const url of urls) {
@@ -28,6 +28,9 @@ test('published URLs have matching static content, metadata and working internal
     assert.ok(!html.includes('noindex'));
     if (pathname.startsWith('/examples/')) {
       assert.ok(html.includes('<pre><code>'));
+      assert.ok(html.includes('Time and space complexity'));
+      assert.ok(html.includes('Try a variation'));
+      assert.ok(html.includes('href="/python-dsa/"'));
       assert.ok(Object.values(SAMPLES).includes(schema.text));
     }
     for (const [, href] of html.matchAll(/<a href="(\/[^"]*)"/g)) {
@@ -36,6 +39,12 @@ test('published URLs have matching static content, metadata and working internal
     titles.add(html.match(/<title>([^<]+)<\/title>/)[1]);
     descriptions.add(html.match(/name="description" content="([^"]+)"/)[1]);
   }
+  const path = read('dist/python-dsa/index.html');
+  for (const url of urls.filter(url => url.includes('/examples/'))) {
+    assert.ok(path.includes('href="' + new URL(url).pathname + '"'), url);
+  }
+  assert.ok(read('dist/python-visualizer/index.html').includes('/examples/binary-search/#inspect'));
+  assert.ok(read('dist/python-compiler/index.html').includes('How do I enter input?'));
   assert.equal(titles.size, urls.length);
   assert.equal(descriptions.size, urls.length);
   assert.ok(existsSync('dist/dryrun-preview.png'));

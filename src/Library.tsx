@@ -1,11 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, CodeXml, LayoutGrid, List, Play, Search, X } from 'lucide-react';
+import { HomeStudy } from './Study';
 import { AlgorithmMark } from './AlgorithmMark';
 import { SortPreview } from './SortPreview';
 import { readStored, saveStored } from './workspace';
 import { SAMPLES } from '../js/samples.js';
 
-import { topics, examplePath, follow, type ExampleName } from './pages';
+import { roadmap, topics, examplePath, follow, type ExampleName } from './pages';
 export type { ExampleName } from './pages';
 type Group = typeof topics[number][1];
 const groups = [...new Set(topics.map(([, group]) => group))];
@@ -60,10 +61,11 @@ export const Library = memo(function Library({ active, onExample, onWrite, onDem
     <section className="library-intro">
       <div className="library-lead">
         <h1 id="library-title" tabIndex={-1}>Learn DSA with Python.</h1>
-        <p>Run code in the online Python compiler, then watch your data change line by line.</p>
+        <p>Run Python online. Watch arrays, graphs and trees change line by line with the DSA visualizer.</p>
         <div className="library-start">
           <a className="button primary" href="/python-compiler/" onClick={follow(onWrite)}><CodeXml />Write Python</a>
           <button className="button neutral" type="button" onClick={onDemo}><Play fill="currentColor" />Watch demo</button>
+          <a href={roadmap} className="roadmap-link">Study path</a>
         </div>
       </div>
       <SortPreview active={active} onOpen={() => onExample('Bubble sort')} />
@@ -102,5 +104,6 @@ export const Library = memo(function Library({ active, onExample, onWrite, onDem
           <button type="button" className="button primary" onClick={onWrite}>Use custom code</button>
         </div></div>}
     </section>
+    {!query && filter === 'All' && <HomeStudy />}
   </main>;
 });

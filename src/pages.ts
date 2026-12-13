@@ -26,18 +26,38 @@ export const topics: [ExampleName, Group, string][] = [
 export type Mode = 'library' | 'interview' | 'write' | 'watch' | 'inspect';
 export const origin = 'https://dryrun.maaya.tech';
 export const compiler = '/python-compiler/';
+export const roadmap = '/python-dsa/';
+export const visualizer = '/python-visualizer/';
 export const interview = '/top-interview-150/';
 export const examplePath = (key: string) => '/examples/' + key.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, '') + '/';
 export const examples = new Map(topics.map(([key]) => [examplePath(key), key]));
+const subject: Partial<Record<ExampleName, string>> = {
+  'Recursion (Fibonacci)': 'Recursion Visualizer in Python | Fibonacci Call Tree',
+  'BFS with queue': 'BFS Visualizer in Python | Graph Traversal with a Queue',
+  'Two Sum (dict)': 'Two Sum in Python | Visualize the Dictionary Approach',
+  'Subsets (backtracking)': 'Python Backtracking Visualizer | Generate Subsets',
+  'Binary search': 'Binary Search Visualizer in Python | Step-by-Step Trace',
+  'Linked list reverse': 'Reverse a Linked List in Python | Pointer Visualization',
+  Kadane: 'Kadane’s Algorithm in Python | Maximum Subarray Visualizer',
+  'Grid DP': 'Grid Paths in Python | Dynamic Programming Visualizer',
+  Knapsack: '0/1 Knapsack Visualizer | Python Dynamic Programming',
+  Intervals: 'Merge Intervals in Python | Step-by-Step Visualization',
+  Heap: 'Python Min-Heap Visualizer | Push and Pop with heapq',
+};
 export const pages = [
-  { path: '/', title: 'Dryrun · Online Python Compiler & DSA Visualizer', heading: 'Learn DSA with Python.',
-    description: 'Run Python online and visualize algorithms line by line. Explore sorting, trees and dynamic programming, or step through your own Python code in Dryrun.' },
+  { path: '/', title: 'DSA Visualizer for Python | Interactive Algorithms · Dryrun', heading: 'Learn DSA with Python.',
+    description: 'Visualize data structures and algorithms in Python. Run 18 editable examples, trace arrays, graphs and trees, or practice 150 interview problems in Dryrun.' },
+  { path: roadmap, title: 'Python DSA Roadmap with 18 Practice Examples · Dryrun', heading: 'Python DSA roadmap',
+    description: 'Learn DSA in Python in seven stages, from sorting lists to graph traversal and dynamic programming. Practice with editable code and visual walkthroughs.' },
+  { path: visualizer, title: 'Python Code Visualizer | Step-by-Step Execution · Dryrun', heading: 'Python code visualizer',
+    description: 'See how a Python visualizer works with a two-step binary search trace. Inspect variables, follow recursive calls and run your own code in the browser.' },
   { path: compiler, title: 'Online Python Compiler with Code Visualizer · Dryrun', heading: 'Online Python compiler',
     description: 'Write and run Python 3.13 in your browser. Enter input, inspect output, follow variables and replay each line with the interactive Python visualizer.' },
   { path: interview, title: 'Top Interview 150 · Python Solutions & Visualizations | Dryrun', heading: 'Top Interview 150',
     description: 'Practice 150 interview problems with editable Python solutions. Filter by topic and difficulty, save problems and replay each algorithm step by step.' },
   ...topics.map(([name, , summary]) => ({
-    path: examplePath(name), title: name + ' in Python · Code & Visualization | Dryrun',
+    path: examplePath(name),
+    title: (subject[name] ?? name.replace(/\b[a-z]/g, letter => letter.toUpperCase()) + ' Visualizer in Python') + ' · Dryrun',
     heading: name + ' in Python', description: summary + ' Edit the Python example and visualize ' + name + ' step by step in Dryrun.',
   })),
 ];
@@ -47,7 +67,9 @@ export function pageSchema({ path, title, description }: typeof pages[number]) {
   const sample = examples.get(path);
   return {
     '@context': 'https://schema.org', url: origin + path, name: title, description, inLanguage: 'en',
+    isPartOf: { '@type': 'WebSite', name: 'Dryrun', url: origin + '/' },
     ...(sample ? { '@type': 'SoftwareSourceCode', programmingLanguage: 'Python', codeSampleType: 'full', text: SAMPLES[sample] }
+      : path === roadmap || path === visualizer ? { '@type': 'LearningResource', learningResourceType: path === roadmap ? 'Study guide' : 'Worked example', isAccessibleForFree: true }
       : path === interview ? { '@type': 'CollectionPage' }
       : { '@type': 'WebApplication', applicationCategory: 'EducationalApplication', operatingSystem: 'Any', isAccessibleForFree: true }),
   };

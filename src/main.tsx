@@ -1,5 +1,6 @@
 import { Component, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { compiler, follow, interview, origin, pages, parseRoute, routeFor, pageSchema, type Mode } from './pages';
+import { StudyPage, StudyNote } from './Study';
+import { roadmap, visualizer, compiler, follow, interview, origin, pages, parseRoute, routeFor, pageSchema, type Mode } from './pages';
 import { createRoot } from 'react-dom/client';
 import { Group, Panel, Separator, type Layout } from 'react-resizable-panels';
 import { FileOutput, MessageCircleQuestion, Activity, BookOpen, GraduationCap, CircleAlert, CodeXml, ListTree, Maximize, Minimize, Moon, PanelTopClose, PanelTopOpen, Sun, Variable, X } from 'lucide-react';
@@ -24,6 +25,7 @@ import '../css/journeys.css';
 import '../css/dark.css';
 import '../css/library.css';
 import '../css/studio.css';
+import '../css/study.css';
 import '@fontsource-variable/space-grotesk';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/600.css';
@@ -98,6 +100,10 @@ function catalogDraft(original: DocumentSource, drafts = readStored<Record<strin
   const code = drafts[original.key];
   if (typeof code !== 'string' || code === original.code) return original;
   return { key: original.key, title: original.title, description: original.description, code };
+}
+
+function currentPagePath() {
+  return location.pathname.replace(/\/index\.html$/, '/').replace(/\/?$/, '/');
 }
 
 function App() {
@@ -538,7 +544,7 @@ function App() {
   });
 
   useEffect(() => {
-    const page = pages.find(entry => entry.path === location.pathname) ?? pages[0];
+    const page = pages.find(entry => entry.path === currentPagePath()) ?? pages[0];
     const label = writing ? original?.title : replay?.source.title ?? replay?.source.key;
     document.title = inspecting || watching ? (label === myCode ? 'main.py' : label ?? 'Python') +
       (watching ? ' · Watch' : ' · Visualize') + ' · Dryrun' :
@@ -653,7 +659,10 @@ function App() {
         </Panel>
         <Separator className="splitter vertical-splitter" id="resize-editor" aria-label={writing ? 'Resize editor and console' : 'Resize editor and visualization'} />
         <Panel id="results" className="results-panel" minSize={writing ? '255px' : '330px'}>
-          {writing && <WriteConsole elapsed={terminalMatches ? elapsed : undefined} pending={pending} pendingMessage={runMessage}
+          {writing && <WriteConsole key={docKey}
+            study={!original ? <StudyNote /> : !original.lesson && source === original.code && Object.hasOwn(SAMPLES, docKey)
+              ? <StudyNote sample={docKey as ExampleName} /> : undefined}
+            elapsed={terminalMatches ? elapsed : undefined} pending={pending} pendingMessage={runMessage}
             terminalOutput={terminalMatches ? terminalOutput : ''} prompt={terminalMatches ? terminalPrompt : null}
             error={(terminalMatches && playback.error) || issue?.error || (terminalMatches ? consoleResult?.error : undefined) || (sameSource ? replay?.steps.at(-1)?.error ?? '' : '')}
             output={terminalMatches && consoleResult ? consoleResult.out : sameSource && !issue && !playback.error ? replay?.steps.at(-1)?.out : undefined} />}
@@ -765,5 +774,9 @@ class AppBoundary extends Component<{ children: ReactNode }> {
 
 const root = createRoot(document.getElementById('root')!);
 const startApp = () => root.render(<AppBoundary><App /></AppBoundary>);
-if (isInterviewLesson()) void loadInterview().catch(() => {}).finally(startApp);
+const studyPath = currentPagePath();
+if (studyPath === roadmap || studyPath === visualizer) {
+  document.documentElement.dataset.theme = loadPreferences().dark ? 'dark' : 'light';
+  root.render(<StudyPage path={studyPath} />);
+} else if (isInterviewLesson()) void loadInterview().catch(() => {}).finally(startApp);
 else startApp();

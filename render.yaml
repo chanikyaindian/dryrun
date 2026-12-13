@@ -47,9 +47,21 @@ services:
       - path: /top-interview-150*
         name: X-Frame-Options
         value: DENY
+      - path: /python-dsa*
+        name: Content-Security-Policy
+        value: "frame-ancestors 'none'"
+      - path: /python-visualizer*
+        name: Content-Security-Policy
+        value: "frame-ancestors 'none'"
       - path: /examples/*
         name: Content-Security-Policy
         value: "frame-ancestors 'none'"
+      - path: /python-dsa*
+        name: X-Frame-Options
+        value: DENY
+      - path: /python-visualizer*
+        name: X-Frame-Options
+        value: DENY
       - path: /examples/*
         name: X-Frame-Options
         value: DENY
