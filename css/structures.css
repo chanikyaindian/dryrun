@@ -1,0 +1,243 @@
+/* One visual vocabulary for line stepping and guided playback. */
+.app-shell {
+  --ds-value: #c9bfff;
+  --ds-cap: #8265ee;
+  --ds-focus: #ffb577;
+  --ds-focus-line: #bd581e;
+  --ds-done: #c3f1de;
+  --ds-done-line: #14775e;
+  --ds-type: #271e48;
+  --ds-wire: color-mix(in srgb, var(--accent) 35%, var(--line));
+  --ds-duration: min(420ms, var(--dur));
+  --ds-ease: cubic-bezier(.32,0,.18,1);
+}
+[data-theme="dark"] .app-shell {
+  --ds-value: #ae9af9;
+  --ds-cap: #d5caff;
+  --ds-focus-line: #ffac6b;
+  --ds-done: #25483f;
+  --ds-done-line: #81e4bd;
+  --ds-wire: #8076af;
+}
+
+/* Bar positions and pointer names are independent of the moving values. */
+.visual-stage .row[data-bars]::before, .array-scene.bars-scene::before {
+  border-color: var(--ds-wire);
+}
+.visual-stage .row .cell, .app-shell .array-scene .array-slot .array-glyph {
+  --fill: var(--ds-value);
+  --cap: var(--ds-cap);
+  border: 0;
+  background: var(--fill);
+  color: var(--ds-type);
+  font-weight: 600;
+  border-radius: 8px;
+  box-shadow: inset 0 -3px 0 #2412551e;
+  transition: background-color 160ms ease, opacity 160ms ease, box-shadow 160ms ease;
+}
+.visual-stage .row .cell { animation: none; font-size: 14px; }
+.visual-stage .cell code { font: inherit; }
+.visual-stage .row[data-bars] .cell, .app-shell .bars-scene .array-slot .array-glyph {
+  border-radius: 8px 8px 3px 3px;
+  align-items: end;
+  padding-block: 3px;
+  box-shadow: inset 0 3px var(--cap);
+}
+.visual-stage .row[data-bars] .cell[data-negative], .app-shell .bars-scene .array-slot[data-negative="true"] .array-glyph {
+  border-radius: 3px 3px 8px 8px;
+  align-items: start;
+  box-shadow: inset 0 -3px var(--cap);
+}
+.visual-stage .row .cell.win { filter: none; --fill: color-mix(in srgb, var(--ds-value) 65%, #856aff); }
+.visual-stage .row .cell.rd, .app-shell .array-scene .array-slot[data-read="true"] .array-glyph {
+  outline: 2px dashed #5034a6;
+  outline-offset: -3px;
+}
+.visual-stage .row .cell:is(.on,.chg), .app-shell .array-scene .array-slot[data-active="true"] .array-glyph {
+  --fill: var(--ds-focus);
+  --cap: #cd6329;
+  outline: 0;
+  z-index: 1;
+}
+.visual-stage .row .cell.out { opacity: 0; pointer-events: none; }
+.visual-stage .row .ix, .array-scene .array-index { color: var(--mu); font: 500 12px/1.25 var(--mono); }
+.visual-stage .row .pt, .array-role > span {
+  color: var(--accent);
+  font: 600 12px/1.25 var(--mono);
+  padding: 0 2px;
+  transition: transform var(--ds-duration) var(--ds-ease);
+}
+.visual-stage .pt::before, .array-role > span::before {
+  content: '';
+  display: block;
+  margin: 0 auto 2px;
+  width: 0;
+  border-inline: 4px solid transparent;
+  border-bottom: 5px solid currentColor;
+}
+.array-scene { --gap: clamp(4px,1.2vw,12px); gap: var(--gap); }
+.flow-arrays .array-scene { --gap: 6px; }
+.array-scene .array-slot { grid-template-rows: 56px 26px minmax(24px, max-content); }
+.array-scene.bars-scene .array-slot { grid-template-rows: var(--plot-height) 26px minmax(24px, max-content); }
+.array-scene .array-role { padding-top: 3px; flex-wrap: wrap; }
+.array-scene .array-role > span { max-width: 100%; }
+.array-scene .array-role > span + span::before { display: none; }
+.array-scene .array-role:has(> span + span) { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; align-items: center; }
+.array-scene .glyph-track { position: relative; }
+.array-scene .array-glyph span { font-size: clamp(13px, 1.65vw, 20px); }
+.array-bracket {
+  position: absolute;
+  left: 50%;
+  width: calc((100% + var(--gap)) * var(--distance));
+  bottom: -5px;
+  height: 6px;
+  border: 2px solid var(--ds-focus-line);
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+  pointer-events: none;
+}
+
+/* Indexed matrices and topic views use the same read and write states. */
+.visual-stage .gr { gap: 5px; }
+.gr .axis { place-self: center; color: var(--mu); font: 12px var(--mono); padding: 0 4px; }
+.topic-panel .topic-grid { border-collapse: separate; border-spacing: 4px; background: transparent; }
+.app-shell :is(.gr .g,.watch-matrix td,.topic-grid td,.watch-queue li,.watch-values li) {
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
+  border-radius: 7px;
+  color: var(--ink);
+  font: 600 14px/1.25 var(--mono);
+  transition: background-color 170ms ease, border-color 170ms ease;
+}
+.app-shell :is(.gr .g,.watch-matrix td,.topic-grid td) { min-width: 32px; height: 36px; }
+.app-shell .watch-matrix td[data-read="true"]:not([data-cue]),
+.app-shell .gr .g.rd, .topic-panel .topic-grid td[data-related="true"] { outline: 2px dashed var(--accent); outline-offset: -3px; }
+.app-shell .topic-panel .topic-bar-plot i { background: var(--ds-value); border-radius: 5px 5px 1px 1px; }
+.app-shell .topic-panel .topic-cells li[data-active="true"] .topic-bar-plot i { background: #f28743; }
+.app-shell .topic-panel .topic-array-key i[data-key="write"] { background: var(--ds-focus); border-color: var(--ds-focus-line); }
+.app-shell .gr .g.chg,
+.app-shell .gr .g.cu,
+.app-shell .watch-canvas :is(.watch-queue li,.watch-table tr,.watch-values li,.watch-matrix td)[data-cue],
+.app-shell .topic-panel :is(.topic-grid td,.topic-cells li)[data-active="true"] {
+  background: var(--ds-focus);
+  border-color: #e58848;
+  color: var(--ds-type);
+  box-shadow: inset 0 -2px 0 #b64d2033;
+  outline: none;
+}
+@media (min-width: 761px) {
+  .app-shell .watch-matrix td { min-width: 48px; height: 45px; font-size: 16px; }
+  .app-shell .watch-matrix th { font-size: 13px; }
+}
+.app-shell .topic-panel .topic-pointer { color: var(--accent); background: var(--surface); }
+.graph-scene .watch-queue li { min-width: 32px; padding: 6px 9px; text-align: center; }
+.app-shell .graph-scene .watch-processed li { background: var(--ds-done); color: var(--ds-done-line); border-color: transparent; }
+
+/* Network, node links, heap and call tree. */
+.app-shell :is(.eg, .watch-edge line, .watch-edge path, .linked-edge, .topic-tree line, .call-link, .ht line) {
+  stroke: var(--ds-wire);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+.app-shell :is(.watch-edge text,.ew,.linked-side,.topic-edge-label) {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4px;
+  fill: var(--mu);
+  stroke-linejoin: round;
+}
+.app-shell :is(.watch-edge[data-active="true"] line,.watch-edge[data-active="true"] path,.eg.traversing,.linked-edge[data-active="true"]) {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.app-shell :is(.gn circle,.watch-node circle,.nd rect,.watch-call rect,.topic-tree rect,.linked-node rect) {
+  stroke: var(--ds-wire);
+  stroke-width: 1.6;
+  fill: var(--surface);
+  transition: fill 170ms ease, stroke 170ms ease;
+}
+.app-shell .graph-key i[data-key="visited"],
+.app-shell .visual-stage .gn.vis circle,
+.app-shell .watch-graph .watch-node[data-processed="true"][data-active="false"][data-queued="false"] circle,
+.app-shell .topic-tree g[data-word="true"] rect,
+.app-shell .watch-tree .watch-call[data-returned="true"] rect {
+  fill: var(--ds-done);
+  stroke: var(--ds-done-line);
+  background: var(--ds-done);
+  border-color: var(--ds-done-line);
+}
+.app-shell .watch-node[data-queued="true"] circle { stroke: var(--accent); stroke-dasharray: 4 3; fill: var(--accent-soft); }
+.app-shell .graph-key i[data-key="queued"] { border: 2px dashed var(--accent); background: var(--accent-soft); }
+.app-shell .graph-key i[data-key="active"] { background: var(--ds-focus); border-color: var(--ds-focus-line); }
+.app-shell .watch-tree .call-link[data-branch="true"],
+.app-shell .watch-call[data-branch="true"] rect, .app-shell .topic-tree g[data-minimum="true"] rect {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.app-shell .watch-tree .call-link[data-current="true"] { stroke-width: 3; }
+.app-shell .watch-tree .call-return { fill: var(--ds-done-line); font: 600 12px var(--mono); }
+.app-shell .watch-tree .watch-call text { font-weight: 600; }
+.app-shell .watch-tree .watch-call[data-active="true"][data-complete="false"] rect,
+.app-shell .visual-stage .gn.cu circle,
+.app-shell .visual-stage .nd.hot rect,
+.app-shell .watch-graph .watch-node[data-active="true"] circle,
+.app-shell .linked-plot .linked-node[data-active="true"] rect,
+.app-shell .topic-panel .topic-tree g[data-active="true"] rect {
+  fill: var(--ds-focus);
+  stroke: var(--ds-focus-line);
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+.app-shell :is(.gn.cu,.nd.hot,.watch-node[data-active="true"],.watch-call[data-active="true"][data-complete="false"],.linked-node[data-active="true"],.topic-tree g[data-active="true"]) > text:not(.linked-pointer,.dd) { fill: var(--ds-type); }
+.app-shell .visual-stage .gn .node-halo { display: none; }
+.app-shell .watch-graph .watch-node[data-active="true"] .node-halo,
+.app-shell .visual-stage .gn.cu .node-halo {
+  display: block;
+  fill: none;
+  stroke-width: 2.5;
+  stroke: var(--ds-focus-line);
+  opacity: .5;
+}
+.app-shell .visual-stage .gn.nb:not(.cu) circle { fill: var(--accent-soft); stroke: var(--accent); stroke-dasharray: 4 3; }
+.app-shell .watch-tree .watch-call[data-active="true"][data-complete="false"] + .call-function { fill: var(--ds-type); }
+.app-shell .watch-table tr[data-cue] > * { background: var(--ds-focus); color: var(--ds-type); box-shadow: none; }
+.app-shell .visual-stage .ht .hn {
+  color: var(--ds-type);
+  background: var(--ds-value);
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  min-width: 36px;
+  height: 30px;
+}
+.app-shell :is(.linked-node,.node-halo,.topic-tree g,.watch-call) { transform-box: fill-box; transform-origin: center; }
+.app-shell .visual-stage .ht .hn:is(.on,.chg) { background: var(--ds-focus); color: var(--ds-type); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .watch-canvas[data-moving="true"] .watch-edge[data-active="true"] :is(line,path),
+  .watch-canvas[data-moving="true"] .linked-edge[data-active="true"][data-secondary="false"],
+  .watch-tree[data-moving="true"] .call-link[data-current="true"],
+  .visual-stage[data-moving="true"] .eg.traversing {
+    stroke-dasharray: 1;
+    animation: draw-connection var(--ds-duration) var(--ds-ease);
+  }
+  .watch-canvas[data-moving="true"] .watch-edge[data-active="true"][data-reverse="true"] :is(line,path),
+  .visual-stage[data-moving="true"] .eg.traversing[data-reverse] { animation-name: draw-reverse; }
+  .visual-stage[data-moving="true"] .gn.cu .node-halo, .watch-canvas[data-moving="true"] .node-halo {
+    animation: node-focus var(--ds-duration) var(--ds-ease);
+  }
+  .visual-stage[data-moving="true"] .gr .g.chg { animation: write-cell var(--ds-duration) var(--ds-ease); }
+  .watch-tree[data-moving="true"] .call-card { transition: transform var(--ds-duration) var(--ds-ease); }
+  .watch-tree[data-moving="true"] .call-link { transition: d var(--ds-duration) var(--ds-ease), stroke 150ms; }
+  .watch-tree[data-moving="true"] .call-return { animation: write-cell var(--ds-duration) var(--ds-ease); }
+}
+@keyframes draw-connection { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes draw-reverse { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
+@keyframes node-focus { from { scale: .8; opacity: .9; } to { scale: 1; opacity: .5; } }
+@keyframes write-cell { from { opacity: .55; translate: 0 4px; } to { opacity: 1; translate: 0 0; } }
+.app-shell[data-performance="reduced"] :is(.visual-stage,.watch-canvas,.call-window) *,
+.visual-stage[data-moving="false"] *, .watch-canvas[data-moving="false"] *, .watch-tree[data-moving="false"] * {
+  animation: none !important;
+  transition: none !important;
+}

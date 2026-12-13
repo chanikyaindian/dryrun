@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { traceTiming } from '../js/views/motion.js';
 import type { Replay } from './workspace';
 import type { Beat, CallNode } from './watchModel';
 
@@ -65,6 +66,15 @@ export function CallTree({ replay, index, beat, zoom, fit, moving, speed }: Prop
   const scale = fit && size.width && size.height ? Math.min(1, size.width / width, size.height / height) : zoom;
   const current = active && cards[active.id];
   const completed = Boolean(replay.steps[index]?.done);
+  const branch = new Set<number>();
+  if (!completed) {
+    let cursor = active;
+    while (cursor) {
+      branch.add(cursor.id);
+      if (cursor.p === undefined) break;
+      cursor = calls[cursor.p];
+    }
+  }
   const shownReturn = (node: CallNode) => {
     if (node.end > index) return undefined;
     return replay.watch.scene.kind === 'graph' && node.p !== undefined && node.rv === 'None' ? undefined : node.rv;
@@ -78,19 +88,26 @@ export function CallTree({ replay, index, beat, zoom, fit, moving, speed }: Prop
   useLayoutEffect(() => {
     if (!moving || !highlighted.current || !['call', 'return'].includes(beat?.kind ?? '') ||
         matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const animation = highlighted.current.animate([{ opacity: .45 }, { opacity: 1 }], { duration: Math.min(240, speed / 2) });
+    const animation = highlighted.current.animate([
+      { opacity: .62, translate: beat?.kind === 'call' ? '0 -9px' : '0 6px' },
+      { opacity: 1, translate: '0 0' },
+    ], traceTiming(speed));
     return () => animation.cancel();
   }, [beat, moving, speed]);
 
   return <div className="diagram-window call-window" ref={host} tabIndex={0} aria-label="Call tree viewport"
     onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) event.stopPropagation(); }}>
     {!cards.length ? <p className="scene-empty">Advance playback to the first function call.</p> :
-      <svg className="watch-tree" viewBox={`0 0 ${width} ${height}`} width={width * scale} height={height * scale}
+      <svg className="watch-tree" data-moving={moving} viewBox={`0 0 ${width} ${height}`} width={width * scale} height={height * scale}
         style={{ marginBlock: Math.max(0, (size.height - height * scale) / 2) }} role="img" aria-label="Call tree">
         {cards.map(({ node, x, y }) => {
           const parent = node.p === undefined ? undefined : cards[node.p];
-          return parent && <line className="call-link" key={node.id} x1={parent.x}
-            y1={parent.y + (shownReturn(parent.node) ? 39 : 17)} x2={x} y2={y - 17} />;
+          if (!parent) return null;
+          const start = parent.y + (shownReturn(parent.node) ? 39 : 17);
+          const end = y - 17, middle = (start + end) / 2;
+          return <path className="call-link" key={node.id} pathLength="1" data-branch={branch.has(node.id)}
+            data-current={active?.id === node.id && !completed}
+            d={`M${parent.x} ${start} C${parent.x} ${middle} ${x} ${middle} ${x} ${end}`} />;
         })}
         {cards.map(({ node, x, y, label }) => {
           const hasPath = replay.watch.callPaths?.has(node.born);
@@ -98,14 +115,14 @@ export function CallTree({ replay, index, beat, zoom, fit, moving, speed }: Prop
           const selected = node.id === active?.id;
           const limit = Math.max(5, Math.floor((cardWidth - 18) / 8));
           const shorten = (value: string) => value.length > limit ? value.slice(0, limit - 1) + '…' : value;
-          return <g key={node.id} transform={`translate(${x} ${y})`}>
-            <g className="watch-call" ref={selected ? highlighted : undefined} data-active={selected} data-complete={completed} data-call-id={node.id}>
+          return <g className="call-card" key={node.id} transform={`translate(${x} ${y})`}>
+            <g className="watch-call" ref={selected ? highlighted : undefined} data-active={selected} data-returned={node.end <= index} data-branch={branch.has(node.id)} data-complete={completed} data-call-id={node.id}>
               <title>{label}{hasPath ? ' · ' + node.lab : ''}{returned ? ' → ' + returned : ''}</title>
               <rect x={-cardWidth / 2} y="-17" width={cardWidth} height="34" rx="7" />
               <text textAnchor="middle" dy={hasPath ? '0' : '.35em'}>{shorten(label)}</text>
             </g>
             {hasPath && <text className="call-function" y="11" textAnchor="middle">{shorten(node.lab.split('(')[0])}</text>}
-            {returned && <text className="call-return" y="30" textAnchor="middle">{shorten(returned)}</text>}
+            {returned && <text className="call-return" y="33" textAnchor="middle">{shorten(returned)}</text>}
           </g>;
         })}
       </svg>}

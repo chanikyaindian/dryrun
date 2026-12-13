@@ -1,6 +1,6 @@
 import { eh } from '../core.js';
 import { rep } from '../engine/js-engine.js';
-import { rp } from './basic.js';
+import { rp, structureTitle } from './basic.js';
 import { displayEdges, graphLayout } from './graph-layout.js';
 
 let graphMarker = 0;
@@ -123,9 +123,9 @@ function pointLayout(points) {
 function drawPoints(element, name, item, step) {
   const { axisX, axisY, points } = pointLayout(item.v.map(value => step.H[value.r].v));
   element._row = element._sig = null;
-  element.innerHTML = '<div class="hd">' + eh(name) + ', ' + points.length + ' points</div>' +
+  element.innerHTML = '<div class="hd">' + eh(name) + '<span class="structure-meta"> · ' + points.length + ' points</span></div>' +
     '<svg class="points" viewBox="0 0 300 200" aria-label="Coordinate plot">' +
-    '<path class="eg" d="M8 ' + axisY + 'H292 M' + axisX + ' 8V192"/>' +
+    '<path class="eg" pathLength="1" d="M8 ' + axisY + 'H292 M' + axisX + ' 8V192"/>' +
     points.map(({ x, y, cx, cy }) => '<circle cx="' + cx + '" cy="' + cy + '" r="5"><title>(' +
       x + ', ' + y + ')</title></circle>').join('') + '</svg>';
 }
@@ -140,7 +140,7 @@ function drawBits(element, name, value, previous) {
     [...bits].map((bit, index) => '<span class="' + (before[index] !== bit ? 'chg' : '') +
       '" title="Bit ' + (shown - index - 1) + '">' + bit + '</span>').join('') + '</div>';
 }
-function drawNet(element, name, heap, step, frames, progress, shapeName = name) {
+function drawNet(element, name, heap, step, frames, progress, shapeName = name, edge = undefined) {
   const network = netOf(heap, step, shapeName);
   const { N: nodes, E: edges, dir: directed } = network;
   const width = Math.min(640, Math.max(330, nodes.length * 64));
@@ -153,29 +153,37 @@ function drawNet(element, name, heap, step, frames, progress, shapeName = name) 
     const radius = Math.min(20, layout.radius, 350 / nodes.length);
     const marker = 'graph-arrow-' + ++graphMarker;
     const arrow = directed ? ` marker-end="url(#${marker})"` : '';
-    const edgeMarkup = displayEdges(network).map(([from, to, weight]) => {
+    element._edges = displayEdges(network);
+    const edgeMarkup = element._edges.map(([from, to, weight]) => {
       const [x1, y1] = layout.positions.get(from), [x2, y2] = layout.positions.get(to);
       if (from === to) {
         const dx = radius * .65, dy = radius * 2.8;
-        return `<path class="eg" d="M${x1-dx},${y1-radius*.75}q${-radius} ${-dy} ${dx} ${-dy}t${dx} ${dy}"${arrow}/>`;
+        return `<path class="eg" pathLength="1" d="M${x1-dx},${y1-radius*.75}q${-radius} ${-dy} ${dx} ${-dy}t${dx} ${dy}"${arrow}/>`;
       }
       const dx = x2 - x1, dy = y2 - y1, length = Math.hypot(dx, dy) || 1;
       const ux = dx / length, uy = dy / length, end = radius + (directed ? 4 : 0);
-      const line = `<line class="eg" x1="${x1+ux*radius}" y1="${y1+uy*radius}" x2="${x2-ux*end}" y2="${y2-uy*end}"${arrow}/>`;
+      const line = `<line class="eg" pathLength="1" x1="${x1+ux*radius}" y1="${y1+uy*radius}" x2="${x2-ux*end}" y2="${y2-uy*end}"${arrow}/>`;
       return weight === '' ? line : line + `<text class="ew" x="${(x1+x2)/2+5}" y="${(y1+y2)/2-3}">${eh(weight)}</text>`;
     }).join('');
     const nodeMarkup = nodes.map(node => `<g class="gn" transform="translate(${layout.positions.get(node)})">
-      <title>${eh(node)}</title><circle r="${radius}"/>
+      <title>${eh(node)}</title><circle r="${radius}"/><circle class="node-halo" r="${radius + 4}"/>
       <text dy=".35em" style="font-size:${Math.min(13, radius * .8)}px">${eh(String(node).slice(0, 8))}</text>
       <text class="dd" y="${radius + 13}"></text></g>`).join('');
     const countLabel = nodes.length + (nodes.length === 1 ? ' node' : ' nodes');
-    element.innerHTML = `<div class="hd">${eh(name)} · ${countLabel}</div>
+    element.innerHTML = `<div class="hd">${eh(name)}<span class="structure-meta"> · ${countLabel}</span></div>
       <svg width="${width}" height="${height}" role="img" aria-label="Graph with ${countLabel}" style="color:var(--mu)">
-      <defs><marker id="${marker}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto">
+      <defs><marker id="${marker}" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" orient="auto">
       <path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>${edgeMarkup}${nodeMarkup}</svg>
       <div class="graph-inspect-progress" hidden></div>`;
   }
-  const visited = new Set(progress?.visited), distances = new Map();
+  element.querySelectorAll('.eg').forEach((line, i) => {
+    const [from, to] = element._edges[i];
+    const reverse = !directed && edge?.[0] === to && edge?.[1] === from;
+    const current = reverse || (edge?.[0] === from && edge?.[1] === to);
+    line.classList.toggle('traversing', current);
+    line.toggleAttribute('data-reverse', reverse);
+  });
+  const visited = new Set(progress?.visited), queued = new Set(progress?.queued), distances = new Map();
   const active = new Set(), neighbors = new Set();
   if (progress?.current !== undefined) active.add(progress.current);
   for (const frame of frames) {
@@ -208,7 +216,9 @@ function drawNet(element, name, heap, step, frames, progress, shapeName = name) 
     const node = nodes[i];
     group.classList.toggle('vis', visited.has(node));
     group.classList.toggle('cu', active.has(node));
-    group.classList.toggle('nb', neighbors.has(node) && !active.has(node));
+    group.classList.toggle('nb', (queued.has(node) || neighbors.has(node)) && !active.has(node));
+    const state = active.has(node) ? 'current' : queued.has(node) ? 'queued' : visited.has(node) ? 'visited' : '';
+    group.querySelector('title').textContent = String(node) + (state ? ', ' + state : '');
     group.querySelector('.dd').textContent = distances.has(node) ? rp(step.H, distances.get(node)) : '';
   });
   const status = element.querySelector('.graph-inspect-progress');
@@ -219,16 +229,57 @@ function drawNet(element, name, heap, step, frames, progress, shapeName = name) 
     status.textContent = visitedCount + ' of ' + nodes.length + ' visited' + (groups ? ' · Components ' + groups : '');
   }
 }
-function drawGrid(el,nm,h,s,pv,pt){el._row=null;el._sig=null;const H=s.H,rows=h.v.map(x=>H[x.r]),m=rows[0].v.length,P=pv&&pv.H,
-  cr=pt.r!==undefined?pt.r:pt.i!==undefined?pt.i:pt.row,cc=pt.c!==undefined?pt.c:pt.j!==undefined?pt.j:pt.col;
-  el.innerHTML=`<div class="hd">${eh(nm)}, ${rows.length} by ${m}</div><div class="gr" style="grid-template-columns:repeat(${m},minmax(26px,44px))">`+
-  rows.map((r,i)=>r.v.map((v,j)=>{const rid=h.v[i].r,o=P&&P[rid]?P[rid].v[j]:v;return`<div class="g${o!==v?' chg':''}${i===cr&&j===cc?' cu':''}${s.rd&&s.rd.includes(rid+':'+j)?' rd':''}">${eh(v?.p ?? rep(v))}</div>`;}).join('')).join('')+'</div>';}
+function drawGrid(el, name, item, step, previous, pointers) {
+  el._row = null;
+  const rows = item.v.map(x => step.H[x.r]);
+  const width = rows[0].v.length;
+  const signature = 'grid:' + rows.length + ':' + width;
+  if (el._sig !== signature) {
+    el._sig = signature;
+    const title = document.createElement('div');
+    title.className = 'hd';
+    const grid = document.createElement('div');
+    grid.className = 'gr';
+    grid.style.gridTemplateColumns = 'auto repeat(' + width + ', minmax(32px, 48px))';
+    const add = (cls, label) => {
+      const cell = document.createElement('div');
+      cell.className = cls;
+      cell.textContent = label;
+      grid.append(cell);
+      return cell;
+    };
+    add('axis', '');
+    for (let col = 0; col < width; col++) add('axis', String(col));
+    el._cells = rows.map((row, i) => {
+      add('axis', String(i));
+      return row.v.map(() => add('g', ''));
+    });
+    el.replaceChildren(title, grid);
+  }
+  structureTitle(el.firstChild, name, rows.length + ' by ' + width);
+  const r = pointers.r ?? pointers.i ?? pointers.row;
+  const c = pointers.c ?? pointers.j ?? pointers.col;
+  const reads = new Set(step.rd);
+  rows.forEach((row, i) => {
+    const id = item.v[i].r;
+    const before = previous?.H[id]?.v;
+    row.v.forEach((value, j) => {
+      const cell = el._cells[i][j];
+      const text = String(value?.p ?? rep(value));
+      if (cell.textContent !== text) cell.textContent = text;
+      cell.classList.toggle('cu', i === r && j === c);
+      cell.classList.toggle('chg', Boolean(before && before[j] !== value));
+      cell.classList.toggle('rd', reads.has(id + ':' + j));
+    });
+  });
+}
 function drawIv(el,nm,h,s,pt){el._row=null;el._sig=null;const rows=h.v.map(x=>s.H[x.r].v),mn=Math.min(...rows.map(r=>r[0])),mx=Math.max(...rows.map(r=>r[1])),sp=(mx-mn)||1;
-  el.innerHTML=`<div class="hd">${eh(nm)}, ${rows.length} intervals</div><div class="iv" style="height:${rows.length*26+22}px">`+rows.map((r,i)=>`<div class="ib${i===pt.i?' on':''}" style="left:${(r[0]-mn)/sp*90}%;width:${Math.max(6,(r[1]-r[0])/sp*90)}%;top:${i*26}px">[${r[0]}, ${r[1]}]</div>`).join('')+`<div class="ia" style="top:${rows.length*26+4}px"><span>${mn}</span><span>${mx}</span></div></div>`;}
+  el.innerHTML=`<div class="hd">${eh(nm)}<span class="structure-meta"> · ${rows.length} intervals</span></div><div class="iv" style="height:${rows.length*26+22}px">`+rows.map((r,i)=>`<div class="ib${i===pt.i?' on':''}" style="left:${(r[0]-mn)/sp*90}%;width:${Math.max(6,(r[1]-r[0])/sp*90)}%;top:${i*26}px">[${r[0]}, ${r[1]}]</div>`).join('')+`<div class="ia" style="top:${rows.length*26+4}px"><span>${mn}</span><span>${mx}</span></div></div>`;}
 function heapTree(el,a,b,ptrs,H){const n=a.length;if(n<=b)return;if(!el._tr||!el.contains(el._tr)){el._tr=document.createElement('div');el._tr.className='ht';el.insertBefore(el._tr,el.children[1]);}
   const rows=[];for(let i=b?1:0;i<n;i++){const L=Math.floor(Math.log2(b?i:i+1)),f=b?1<<L:(1<<L)-1;rows.push({i,L,x:(i-f+.5)/(1<<L)*100,v:a[i]});}
+  el._tr.style.minWidth = Math.max(240, 2 ** rows.at(-1).L * 46) + "px";
   const old=el._ha||a,pi=new Set(ptrs.map(p=>p[1])),lv=rows[rows.length-1].L+1;el._tr.style.height=lv*46+8+'px';
-  el._tr.innerHTML='<svg>'+rows.filter(r=>r.i>(b?1:0)).map(r=>{const p=rows.find(q=>q.i==(b?r.i>>1:(r.i-1)>>1));return`<line x1="${p.x}%" y1="${p.L*46+28}" x2="${r.x}%" y2="${r.L*46}"/>`;}).join('')+'</svg>'+
+  el._tr.innerHTML='<svg>'+rows.filter(r=>r.i>(b?1:0)).map(r=>{const p=rows[b ? (r.i >> 1) - 1 : (r.i - 1) >> 1];return`<line x1="${p.x}%" y1="${p.L*46+28}" x2="${r.x}%" y2="${r.L*46}"/>`;}).join('')+'</svg>'+
   rows.map(r=>`<div class="hn${old[r.i]!==r.v?' chg':''}${pi.has(r.i)?' on':''}" style="left:${r.x}%;top:${r.L*46}px">${eh(r.v && typeof r.v === 'object' ? rp(H,r.v) : rep(r.v))}</div>`).join('');el._ha=a.slice();}
 /* Index the calls once. Inspect uses an overview and Watch uses a focused branch. */
 function buildCallForest(events) {

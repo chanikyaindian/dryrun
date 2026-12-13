@@ -1,3 +1,4 @@
+import { ChartNoAxesColumn, Network } from 'lucide-react';
 import { CallTree } from './CallTree';
 import type { Replay, Step } from './workspace';
 import type { VisualSelection } from './VisualPicker';
@@ -16,7 +17,10 @@ export function PlaybackTabs({ id, view, onChange }: { id: string; view: Playbac
         const target = views[event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index];
         onChange(target);
         document.getElementById(id + '-' + target)?.focus();
-      }}>{value === 'visuals' ? 'Visualization' : 'Call tree'}</button>)}
+      }}>
+      {value === 'visuals' ? <ChartNoAxesColumn aria-hidden="true" /> : <Network aria-hidden="true" />}
+      {value === 'visuals' ? 'Visualization' : 'Call tree'}
+    </button>)}
   </div>;
 }
 

@@ -6,7 +6,7 @@ import { createStageControls } from '../js/views/interactions.js';
 import type { Replay } from './workspace';
 import { DecisionState } from './DecisionState';
 import { TopicPanel } from './TopicPanel';
-import { scopeValue } from './watchModel';
+import { beatPosition, scopeValue } from './watchModel';
 import { pickedValues } from './PlaybackViews';
 import type { VisualSelection } from './VisualPicker';
 import { rp } from '../js/views/basic.js';
@@ -112,15 +112,24 @@ export const Stage = memo(function Stage({ replay, index, focus, speed, motion, 
     else if (!withSummary) summary.remove();
     const step = { ...current, H: { ...current.H } };
     const { scene, graphVisits, graphComponents, currentNodes } = replay.watch;
-    const graphProgress = scene.kind === 'graph' && !scene.queue && graphVisits.length ? {
+    const position = beatPosition(replay.watch.beats, index);
+    const queue = scene.queue ? scopeValue(step, scene.queue) : undefined;
+    const graphProgress = scene.kind === 'graph' && (scene.queue || graphVisits.length) ? {
       current: current.done ? undefined : currentNodes.get(index),
-      visited: graphVisits.filter(visit => visit.index <= index).map(visit => visit.node),
+      queued: queue && typeof queue === 'object' && queue.r ? step.H[queue.r]?.v : undefined,
+      visited: scene.queue
+        ? replay.watch.beats.slice(0, position + 1).filter(beat => beat.kind === 'dequeue').map(beat => beat.node)
+        : graphVisits.filter(visit => visit.index <= index).map(visit => visit.node),
       components: graphComponents.filter(group => group.index <= index).map(group => group.nodes),
     } : undefined;
+    const moving = motion && lastViewed.current !== undefined &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const event = replay.watch.beats[position];
     const count = drawStage(target, step, step.F.at(-1), replay.steps[index - 1], lastViewed.current, {
       views: hideDuplicateTree || selection !== null ? { ...renderers, nodes: false, bits: false } : renderers,
       auto: replay.watch.auto, cursor: replay.watch.auto?.cursors.get(index),
-      focus, speed, roles: replay.roles, topics: replay.topics, nativeArrays, pinned: visiblePins, selectedOnly: selection !== null,
+      sceneBeat: event?.index === index ? event : undefined,
+      focus, speed: moving ? speed : 0, roles: replay.roles, topics: replay.topics, nativeArrays, pinned: visiblePins, selectedOnly: selection !== null,
       relevance: replay.watch.relevance, indexNames: replay.watch.indexNames, scene, graphProgress, withSummary, showSupporting,
       omitNames: showDecision && model ? [model.names.path, ...model.names.input, ...model.names.results] : topicVisible ? topic?.variables : undefined,
       omitReference: shownGrid,
@@ -141,7 +150,7 @@ export const Stage = memo(function Stage({ replay, index, focus, speed, motion, 
       if (card) target.scrollTop += card.getBoundingClientRect().top - target.getBoundingClientRect().top - 12;
     }
     lastFocus.current = focus;
-  }, [plotSize, replay, index, focus, speed, visible, model, showDecision, topic, topicVisible, withSummary, showSupporting, hideDuplicateTree, shownGrid, summary, nativeArrays, pinned, visiblePins, selection]);
+  }, [plotSize, replay, index, focus, speed, motion, visible, model, showDecision, topic, topicVisible, withSummary, showSupporting, hideDuplicateTree, shownGrid, summary, nativeArrays, pinned, visiblePins, selection]);
 
   return <>
     <div className="stage-content">
@@ -159,7 +168,7 @@ export const Stage = memo(function Stage({ replay, index, focus, speed, motion, 
       </div>}
       {selection === null && replay?.watch.auto && <FlowValues replay={replay} index={index} />}
       {step && scalars.length > 0 && <dl className="selected-values">{scalars.map(([name, value]) => <div key={name}><dt>{name}</dt><dd><code>{rp(step.H, value)}</code></dd></div>)}</dl>}
-      <div id="stage" className="visual-stage void" ref={host} tabIndex={-1} aria-label="Visualizations" hidden={scalars.length > 0 && !visiblePins.size}
+      <div id="stage" className="visual-stage void" data-moving={motion} ref={host} tabIndex={-1} aria-label="Visualizations" hidden={scalars.length > 0 && !visiblePins.size}
         data-selection={selection !== null ? selection.length ? 'waiting' : 'empty' : undefined}
         data-can-advance={replay && index < replay.steps.length - 1 ? '' : undefined} />
       {withSummary && createPortal(<>

@@ -4,7 +4,7 @@ import { isHeap, kind, drawPoints, drawBits, drawNet, drawGrid, drawIv, heapTree
 const objs = new Map();
 
 export function drawStage(wrap, step, frame, previous, lastViewed, {
-  views, roles, topics, auto, cursor, speed, focus, relevance, indexNames, scene, graphProgress, withSummary, showSupporting, nativeArrays, pinned, selectedOnly, omitNames = /** @type {string[]} */ ([]), omitReference = /** @type {string | number | undefined} */ (undefined),
+  views, roles, topics, auto, cursor, speed, focus, relevance, indexNames, scene, graphProgress, sceneBeat, withSummary, showSupporting, nativeArrays, pinned, selectedOnly, omitNames = /** @type {string[]} */ ([]), omitReference = /** @type {string | number | undefined} */ (undefined),
 }) {
   const frames = step.F.length > 1 ? [step.F[0], frame] : [frame];
   const refs = new Map();
@@ -93,12 +93,14 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
     element.classList.toggle('focused-card', names.includes(focus));
     element.toggleAttribute('data-zoomable', type === 'net');
     const label = names.join(', ');
-    if (type === 'grid') drawGrid(element, label, heap, step, lastViewed, frame.v);
+    if (type === 'grid') drawGrid(element, label, heap, step, previous, frame.v);
     else if (type === 'iv') drawIv(element, label, heap, step, frame.v);
-    else if (type === 'net') drawNet(element, label, heap, step, frames, String(id) === scene.id ? graphProgress : undefined, shapeName);
+    else if (type === 'net') drawNet(element, label, heap, step, frames, String(id) === scene.id ? graphProgress : undefined, shapeName, String(id) === scene.id ? sceneBeat?.edge : undefined);
     else if (type === 'points') drawPoints(element, label, heap, step);
     else if (type === 'list') {
       const row = nativeArrays.get(String(id));
+      const pair = String(id) === scene.id && sceneBeat?.cells?.length === 2 &&
+        (sceneBeat.kind === 'swap' || sceneBeat.kind === 'compare') ? sceneBeat.cells : undefined;
       const searchPointers = scene.kind === 'search' ? (String(id) === scene.id
         ? Object.entries(frame.v).filter(([name, value]) => scene.bounds.includes(name) && Number.isInteger(value) && value >= 0)
         : []) : pointers.filter(([name, value]) => indexNames.get(String(id))?.has(name) && value >= -heap.v.length && value < heap.v.length)
@@ -107,7 +109,7 @@ export function drawStage(wrap, step, frame, previous, lastViewed, {
       if (cursor?.id === String(id) && cursor.index < heap.v.length && !pickedPointers.some(([name]) => name === cursor.name)) {
         pickedPointers.push([cursor.name, cursor.index]);
       }
-      drawList(element, label, heap, pickedPointers, id, step, row, objects.length === 1 && !heapTreeEnabled && !withSummary);
+      drawList(element, label, heap, pickedPointers, id, step, pair ? { ...row, active: pair, pair } : row, objects.length === 1 && !heapTreeEnabled && !withSummary, speed);
       element._row.hidden = !views.list && !pinned.has(String(id));
       if (heapTreeEnabled) heapTree(element, heap.v, names.some(name => /seg/.test(name)) ? 1 : 0, searchPointers, step.H);
       else element._tr?.remove();

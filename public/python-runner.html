@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-lihvyuiWi9HlywBLpJjqqdVkkAelqT+FTlIakuvHQIQ=' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-i9VRn4j/XmpREjcLxSEc4yRzUrcOIIwF2IJm4KVGPDI=' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex,nofollow">
 <title>Dryrun Python runner</title>
 <script>
@@ -35,6 +35,7 @@ window.addEventListener('message', function connect(event) {
     }
     const reuse = data.type === 'restart' && boot;
     const { script, ...assets } = reuse || data;
+    if (reuse) assets.snapshot = data.snapshot;
     if (typeof script !== 'string' || ![assets.wasm, assets.stdlib, assets.lock].every(asset => asset instanceof ArrayBuffer)) {
       port.postMessage({ type: 'unavailable' });
       return;
@@ -52,8 +53,11 @@ window.addEventListener('message', function connect(event) {
       if (!ready && data?.type === 'ready' && typeof data.version === 'string' && /^\d+\.\d+\.\d+$/.test(data.version)) {
         ready = true;
         const snapshot = data.snapshot instanceof ArrayBuffer && data.snapshot.byteLength <= 32 * 1024 * 1024 ? data.snapshot : undefined;
-        boot = { script, ...assets, snapshot: snapshot || assets.snapshot, module: data.compiled || assets.module };
-        port.postMessage({ type: 'ready', version: data.version, snapshot });
+        const module = data.compiled || assets.module;
+        if (module) assets.wasm = new ArrayBuffer(0);
+        boot = { script, stdlib: assets.stdlib, lock: assets.lock, tracer: assets.tracer,
+          module, wasm: assets.wasm };
+        port.postMessage({ type: 'ready', version: data.version, snapshot }, snapshot ? [snapshot] : []);
       } else if (data?.type === 'unavailable') {
         if (!ready) { worker.terminate(); worker = undefined; }
         port.postMessage({ type: 'unavailable' });
@@ -88,9 +92,14 @@ window.addEventListener('message', function connect(event) {
       port.postMessage({ type: 'unavailable' });
     };
     try {
-      worker.postMessage(assets.module ? { ...assets, wasm: new ArrayBuffer(0) } : assets);
+      // Transfer the disposable image. Keep a WASM fallback only on browsers
+      // that cannot share a compiled module with their workers.
+      worker.postMessage(assets, assets.snapshot ? [assets.snapshot] : []);
     } catch {
-      worker.postMessage({ ...assets, module: undefined });
+      worker.terminate();
+      worker = undefined;
+      URL.revokeObjectURL(url);
+      port.postMessage({ type: 'unavailable' });
     }
   };
   port.postMessage({ type: 'connected' });

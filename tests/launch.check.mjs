@@ -4,13 +4,170 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { test } from 'node:test';
 import { createServer } from 'vite';
+import { crossing, traceTiming } from '../js/views/motion.js';
 import { parseTrace } from '../js/engine/trace-boundary.js';
+import { scheduleCompiler } from '../js/engine/preload.js';
+import { monitorPressure } from '../js/engine/pressure.js';
+import { createStandby } from '../js/engine/standby.js';
 import { SAMPLES } from '../js/samples.js';
 import { interviewCatalog } from '../js/interview-catalog.js';
 import { interviewLessons } from '../js/interview-lessons.js';
 
 const read = file => readFileSync(file, 'utf8');
 const origin = 'https://dryrun.maaya.tech';
+
+test('swap paths move apart, settle exactly at the destination and finish before the next step', () => {
+  for (const speed of [240, 560, 1000]) {
+    assert.ok(traceTiming(speed).duration > 0 && traceTiming(speed).duration < speed);
+  }
+  assert.equal(traceTiming(0).duration, 0);
+  const left = crossing(100), right = crossing(-100);
+  assert.equal(left[0].transform, 'translate(100px,0px)');
+  assert.equal(left[2].transform, 'translate(50px,-28px)');
+  assert.equal(right[2].transform, 'translate(-50px,28px)');
+  for (const route of [left, right, crossing(220, -50)]) {
+    assert.equal(route.at(-1).transform, 'translate(0px,0px)');
+  }
+});
+
+test('pressure handles CPU signals, UI delays, slow cached boots and recovery', () => {
+  let tick, signal, now = 0;
+  const host = {
+    document: new EventTarget(), performance: { now: () => now },
+    setInterval(fn) { tick = fn; }, clearInterval() { tick = undefined; },
+    PressureObserver: class {
+      constructor(fn) { signal = state => fn([{ state }]); }
+      async observe() {}
+      disconnect() { signal = undefined; }
+    },
+  };
+  const pressure = monitorPressure(host);
+  const changes = [];
+  const stop = pressure.subscribe(() => changes.push(pressure.busy()));
+  signal('critical');
+  signal('serious');
+  signal('nominal');
+  now += 400;
+  tick();
+  for (let i = 0; i < 12; i++) { now += 250; tick(); }
+  pressure.slowBoot();
+  assert.deepEqual(changes, [true, false, true, false, true]);
+  stop();
+  assert.equal(tick, undefined);
+  assert.equal(signal, undefined);
+});
+
+test('one standby can be promoted mid-boot or ready, expires safely and defers under load', () => {
+  let busy = false, idle, expire, delay, created = 0, closed = 0;
+  const host = {
+    navigator: { onLine: true, connection: {}, deviceMemory: 8, hardwareConcurrency: 4 },
+    document: { visibilityState: 'visible' }, matchMedia: () => ({ matches: false }),
+    setTimeout(fn, ms) { if (ms === 120) delay = fn; else expire = fn; return fn; },
+    clearTimeout(fn) { if (fn === expire) expire = undefined; if (fn === delay) delay = undefined; },
+    requestIdleCallback(fn) { assert.ok(!idle); idle = fn; return fn; },
+    cancelIdleCallback() { idle = undefined; },
+  };
+  let worker;
+  const pool = createStandby(() => {
+    created++;
+    worker = { terminate() { closed++; } };
+    return worker;
+  }, { busy: () => busy }, host);
+  const runIdle = () => {
+    delay?.();
+    const fn = idle;
+    idle = undefined;
+    fn();
+  };
+  pool.plan(true);
+  assert.equal(idle, undefined);
+  pool.plan(false);
+  assert.equal(delay, undefined);
+  runIdle();
+  const oldExpiry = expire;
+  assert.equal(pool.take().worker, worker);
+  assert.equal(pool.take(), undefined);
+  busy = true;
+  pool.plan(true);
+  assert.equal(idle, undefined);
+  pool.plan(false);
+  runIdle();
+  worker.onmessage({ data: { type: 'ready', version: '3.13.0' } });
+  oldExpiry();
+  assert.equal(pool.take().version, '3.13.0');
+  assert.equal(closed, 0);
+  busy = false;
+  pool.plan(true);
+  runIdle();
+  expire();
+  pool.plan(true);
+  runIdle();
+  worker.onerror();
+  assert.equal(pool.take(), undefined);
+  assert.equal(closed, 2);
+  pool.plan(true);
+  host.document.visibilityState = 'hidden';
+  runIdle();
+  host.document.visibilityState = 'visible';
+  host.navigator.connection.saveData = true;
+  pool.plan(false);
+  assert.equal(idle, undefined);
+  assert.equal(created, 4);
+});
+
+test('landing preparation respects resources, cancels when hidden and hands off one worker', () => {
+  const timers = new Map();
+  const events = [];
+  const connection = Object.assign(new EventTarget(), { effectiveType: '4g', saveData: false });
+  const host = Object.assign(new EventTarget(), {
+    document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
+    navigator: { connection, onLine: true, deviceMemory: 8, hardwareConcurrency: 8 },
+    matchMedia: () => ({ matches: false }),
+    setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+    requestIdleCallback(fn) { return this.setTimeout(fn, 'idle'); },
+    cancelIdleCallback(fn) { timers.delete(fn); },
+  });
+  function tick(delay) {
+    for (const [fn, ms] of [...timers]) if (ms === delay && timers.delete(fn)) fn();
+  }
+  const start = () => scheduleCompiler(() => events.push('warm'), () => events.push('release'), host);
+  connection.saveData = true;
+  const preload = start();
+  preload.onIntent();
+  assert.equal(timers.size, 0);
+  connection.saveData = false;
+  connection.effectiveType = '3g';
+  connection.dispatchEvent(new Event('change'));
+  assert.equal(timers.size, 0);
+  connection.effectiveType = '4g';
+  host.navigator.deviceMemory = 2;
+  preload.onIntent();
+  assert.deepEqual(events, []);
+  connection.dispatchEvent(new Event('change'));
+  assert.equal(timers.size, 0);
+  host.navigator.deviceMemory = 8;
+  connection.dispatchEvent(new Event('change'));
+  tick(1500);
+  host.document.visibilityState = 'hidden';
+  host.document.dispatchEvent(new Event('visibilitychange'));
+  tick('idle');
+  assert.deepEqual(events, []);
+  host.document.visibilityState = 'visible';
+  host.document.dispatchEvent(new Event('visibilitychange'));
+  tick(1500);
+  tick('idle');
+  preload.onIntent();
+  assert.deepEqual(events, ['warm']);
+  tick(45000);
+  assert.deepEqual(events, ['warm', 'release']);
+  preload.onIntent();
+  preload.takeOver();
+  host.dispatchEvent(new Event('pagehide'));
+  tick(45000);
+  assert.deepEqual(events, ['warm', 'release', 'warm']);
+  assert.equal(timers.size, 0);
+});
 
 test('published URLs have matching static content, metadata and working internal links', () => {
   const urls = [...read('dist/sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url);
@@ -146,7 +303,7 @@ async function withEngine(check) {
     configFile: false, server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
     plugins: [{
       name: 'test-python-runner',
-      load(id) { if (id.endsWith('/js/engine/python-runner.js')) return 'export const createPythonRunner = () => ({ terminate() {} })'; },
+      load(id) { if (id.endsWith('/js/engine/python-runner.js')) return 'export const createPythonRunner = () => ({ terminate() {} }), releaseRuntimeAssets = () => {};'; },
     }],
   });
   try {

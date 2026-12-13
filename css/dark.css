@@ -13,14 +13,14 @@
   --watch-ink: var(--ink); --watch-muted: var(--mu);
   --watch-accent: var(--accent); --watch-edge: var(--plot-line); --watch-line: var(--line); --watch-amber: var(--cue-line);
 }
-[data-theme="dark"] :is(.watch-table, .watch-values li, .decision-tree, .array-target code) { background: var(--surface); }
+[data-theme="dark"] :is(.watch-values li, .decision-tree, .array-target code) { background: var(--surface); }
 [data-theme="dark"] :is(.watch-queue li, .watch-matrix td, .decision-tiles > li[data-used="true"], .topic-lane) {
   background: var(--panel-soft); color: var(--ink);
 }
 [data-theme="dark"] .watch-play { color: var(--accent-ink); }
 [data-theme="dark"] .watch-play:not(:disabled):hover { background: var(--accent-hover); }
 [data-theme="dark"] .watch-icon:not(:disabled):hover { background: var(--accent-soft); }
-[data-theme="dark"] :is(.watch-table thead, .array-glyph) { background: var(--bar); border-color: var(--plot-line); }
+[data-theme="dark"] .array-glyph { background: var(--bar); border-color: var(--plot-line); }
 [data-theme="dark"] :is(.array-slot[data-active="true"] .array-glyph, .decision-tiles > li[data-changed="true"], .decision-saved > li[data-changed="true"], .topic-cells li[data-active="true"]) {
   background: var(--cue-soft); color: var(--ink); border-color: var(--cue-line);
 }

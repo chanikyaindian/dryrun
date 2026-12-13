@@ -1,6 +1,10 @@
 import { run } from './js-engine.js';
-import { createPythonRunner } from './python-runner.js';
+import { createPythonRunner, releaseRuntimeAssets } from './python-runner.js';
 import { parseTrace } from './trace-boundary.js';
+import { createStandby } from './standby.js';
+import { pressure } from './pressure.js';
+
+const standby = createStandby(createPythonRunner, pressure);
 
 /* Samples start immediately. Custom snippets always run on the Python runtime. */
 export const Engine = {
@@ -24,9 +28,10 @@ export const Engine = {
   init() {
     if (this.starting) return this.starting;
     const startup = new Promise((resolve, reject) => {
-      const worker = createPythonRunner();
+      const spare = standby.take();
+      const worker = spare?.worker ?? createPythonRunner();
       this.worker = worker;
-      this.badge(worker.downloading ? 'Downloading Python…' : 'Starting Python…');
+      if (!spare?.version) this.badge(worker.downloading ? 'Downloading Python…' : 'Starting Python…');
       const fail = (message) => {
         if (this.worker !== worker) return;
         clearTimeout(timer);
@@ -63,6 +68,7 @@ export const Engine = {
           if (data.type === 'fail') this.active.finish(Error('The Python runtime could not complete this run.'));
         }
       };
+      if (spare?.version) worker.onmessage({ data: { type: 'ready', version: spare.version } });
     });
     this.starting = startup;
     startup.catch(() => {
@@ -100,17 +106,20 @@ export const Engine = {
         let started;
         let awaitingDelivery = false;
         let remainingInput = 16384;
+        let submitted = false;
         const finish = (error, result) => {
           clearTimeout(timer);
           this.active = null;
           this.reset(worker, false, outputOnly && !error);
+          if (error) standby.discard();
+          else if (outputOnly) standby.plan(false);
           error ? reject(error) : resolve(result);
         };
         // Posting to the iframe can queue behind browser work. Charge only
         // acknowledged execution, with a separate bounded delivery deadline.
         const deliver = data => {
           awaitingDelivery = true;
-          timer = setTimeout(() => finish(Error('The Python worker did not accept the request in time.')), 8000);
+          timer = setTimeout(() => finish(Error('The Python worker did not accept the request in time.')), pressure.busy() ? 12000 : 8000);
           try { worker.postMessage(data); }
           catch (error) { finish(error); }
         };
@@ -118,6 +127,8 @@ export const Engine = {
           if (!awaitingDelivery) return;
           awaitingDelivery = false;
           clearTimeout(timer);
+          if (outputOnly && !submitted) standby.plan(true);
+          submitted = true;
           started = performance.now();
           timer = setTimeout(() => finish(Error('Execution stopped after 8 seconds of running.')), remainingTime);
         };
@@ -145,15 +156,20 @@ export const Engine = {
       });
       return parseTrace(json);
     });
-    this.queue = task.catch(() => {});
+    // Serialize execution without keeping the last trace alive in the queue.
+    this.queue = task.then(() => {}, () => {});
     return task;
   },
+  discardStandby: standby.discard,
   releaseIdle() {
+    standby.discard();
     if (this.active) return;
     if (this.cancelStartup) this.cancelStartup();
     else if (this.worker) this.reset(this.worker, false);
+    releaseRuntimeAssets();
   },
   stop() {
+    standby.discard();
     this.request++;
     if (this.active) this.active.finish(Error('Run stopped.'));
     else this.cancelStartup?.();

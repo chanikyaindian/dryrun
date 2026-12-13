@@ -43,7 +43,7 @@
 
 /* Editing and console feedback */
 .workspace { background: var(--surface); }
-.workspace .pane-header { border-bottom: 1px solid var(--line); }
+.workspace .pane-header:not(.visualization-header, .inspector-header) { border-bottom: 1px solid var(--line); }
 .workspace .vertical-splitter { width: 5px; background: linear-gradient(90deg, var(--editor) 40%, var(--line) 40% 60%, var(--surface) 60%); }
 .workspace .vertical-splitter::after { width: 3px; height: 30px; }
 .workspace .vertical-splitter:hover, .workspace .vertical-splitter[data-separator="active"] { background: var(--accent-soft); }
@@ -127,25 +127,30 @@
 .terminal-input input { background: var(--surface); }
 .terminal-input .button { background: var(--accent); color: var(--accent-ink); }
 
-/* Keep explanations distinct from the drawing and its transport. */
+/* Anchor a single faint dot field to each player, even when diagrams scroll or zoom. */
 .watch-player { --watch-ink: var(--ink); --watch-muted: var(--mu); --watch-accent: var(--accent); --watch-line: var(--line); --watch-edge: #9789cf; }
-.watch-canvas, .visual-stage, .diagram-viewport {
-  background-image: radial-gradient(circle, var(--fine-grid) 1px, transparent 1.25px);
-  background-size: 19px 19px;
+.watch-canvas, .pane.visualization {
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(var(--surface), transparent 110px, transparent calc(100% - 70px), var(--surface)),
+    radial-gradient(circle, var(--fine-grid) .75px, transparent 1px);
+  background-size: 100% 100%, 20px 20px;
 }
-.watch-step-header h2 { color: var(--ink); font-size: 16px; letter-spacing: -.025em; }
-.watch-step-header .playback-views { background: var(--surface); padding: 3px; border: 1px solid var(--line); border-radius: 12px; }
-.watch-explanation { display: flex; align-items: center; justify-content: space-between; gap: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 11px; padding: 10px 16px; margin-top: 9px; }
+.watch-step-header h2 { color: var(--mu); padding-inline: 12px; font-size: 16px; letter-spacing: -.025em; }
+.watch-explanation { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; margin-top: 6px; }
 .watch-explanation .watch-operation { padding: 0; min-width: 0; flex: 1; max-width: none; }
 .watch-explanation .operation-label { font-size: 13px; }
-.operation-label i { border: 0; background: #ff985d; }
+.operation-label i { border: 0; background: var(--ds-focus); }
 .watch-operation[data-error="true"] i { background: var(--bad); }
-.watch-source { flex: 0 1 auto; display: flex; align-items: center; gap: 12px; text-align: left; min-width: 0; max-width: 48%; border: 1px solid var(--line); background: var(--bg); border-radius: 9px; padding: 8px 11px; }
+.watch-source { flex: 0 1 auto; display: flex; align-items: center; gap: 12px; text-align: left; min-width: 0; max-width: 48%; border: 0; background: transparent; border-radius: 7px; padding: 8px 11px; }
 .watch-source span { font-weight: 600; color: var(--accent); font-size: 12px; white-space: nowrap; }
 .watch-source code { color: var(--ink); font: 13px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .watch-source svg { color: var(--mu); }
-.watch-source:hover { border-color: var(--accent); background: var(--accent-soft); }
-.watch-dock { background: var(--surface); padding-block: 9px max(9px,env(safe-area-inset-bottom)); }
+.watch-source:hover { background: var(--accent-soft); }
+.watch-dock, .timeline, .watch-sidebar {
+  border-color: color-mix(in srgb, var(--line) 60%, transparent);
+}
+.watch-dock { padding-block: 9px max(9px,env(safe-area-inset-bottom)); }
 .watch-play { border-radius: 50%; width: 38px; height: 38px; }
 .watch-tools .watch-detail { max-width: none; }
 .watch-count { min-width: 6ch; font-weight: 600; }
@@ -156,9 +161,8 @@
 .array-index { font-size: 13px; }
 .visual-stage .cell { font-size: 13px; }
 .visual-stage .cell:not(.on) { border: 1px solid color-mix(in srgb,var(--accent) 35%, transparent); }
-.visual-stage .obj > .hd { font-size: 14px; }
-.visual-stage .obj:not(:only-child) { border: 1px solid var(--line); }
-.step-note { font-size: 14px; padding-block: 8px; background: var(--accent-soft); }
+.visual-stage .hd .structure-meta { color: var(--mu); font: 500 12px/1.4 var(--sans); }
+.step-note { font-size: 14px; padding-block: 8px; }
 .step-note strong { font-size: 14px; font-weight: 540; }
 .step-note .step-kicker { color: var(--accent); font-size: 12px; margin-right: 10px; }
 .timeline { padding-inline: 16px; }
@@ -187,7 +191,7 @@
   .terminal-empty p { font-size: 13px; }
   .terminal-body { padding: 9px; }
   .watch-explanation { display: grid; grid-template-columns: minmax(0,1fr); padding: 8px 11px; gap: 7px; margin-top: 8px; }
-  .watch-source { max-width: 100%; padding: 7px; gap: 8px; }
+  .watch-source { max-width: 100%; padding: 7px 0; gap: 8px; }
   .watch-source code { font-size: 12px; }
   .watch-source svg { margin-left: auto; }
   .watch-step-header h2 { font-size: 13px; }
@@ -255,7 +259,7 @@
 
 /* The drawing fills the workspace until the user opens a detail panel. */
 .inspect-results { display: flex; flex-direction: column; }
-.inspect-results > .inspector { border-top: 1px solid var(--line); }
+.inspect-results > .inspector { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .visualization-panel { flex: 1; min-height: 0; container-type: inline-size; }
 .inspect-results > .inspector { flex: 0 0 clamp(135px, 24dvh, 230px); }
 .visualization-header { padding-inline: 10px; gap: 5px; }
@@ -298,11 +302,11 @@
 /* Light-weight state for custom runs without a dedicated algorithm scene. */
 .flow-values { display: grid; justify-items: center; gap: 10px; width: 100%; min-width: 0; padding: 12px; max-height: 34%; overflow: auto; }
 .flow-values dl { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; }
-.flow-values dl > div, .flow-output { padding: 8px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; max-width: 100%; overflow-wrap: anywhere; }
+.flow-values dl > div, .flow-output { padding: 8px 14px; border-radius: 8px; max-width: 100%; overflow-wrap: anywhere; }
 .flow-values dt, .flow-output span { font-size: 12px; color: var(--mu); }
 .flow-values dd { display: flex; align-items: center; gap: 7px; margin: 3px 0 0; font-size: 15px; }
 .flow-values dd > * { min-width: 0; }
-.flow-values [data-changed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.flow-values [data-changed="true"] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .flow-values [data-changed="true"] dd code { color: var(--accent); }
 .flow-values s { text-decoration: none; font: 13px var(--mono); color: var(--mu); }
 .flow-output pre { white-space: pre-wrap; margin: 4px 0 0; font: 14px/1.5 var(--mono); }
@@ -312,7 +316,6 @@
 .flow-text span code { display: grid; place-items: center; width: 32px; height: 36px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; }
 .flow-text [data-current="true"] code { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .flow-values + .flow-wait, .flow-values + .visual-stage.void:not([data-hidden-cards]) { display: none; }
-.stage-content:has(.flow-values + .visual-stage.void:not([data-hidden-cards])) { background: var(--canvas); }
 .stage-content:has(.visual-stage.void:not([data-hidden-cards])) .flow-values, .scene-stack:has(.flow-wait) .flow-values {
   max-height: 100%; margin-block: auto; gap: 18px;
 }
@@ -320,7 +323,7 @@
 .flow-values:has(+ .void, + .flow-wait) dd { font-size: 19px; }
 
 .flow-arrays { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: min(100%, 960px); }
-.flow-arrays section { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 12px; }
+.flow-arrays section { padding: 12px; }
 .flow-arrays h3 { font: 600 14px var(--mono); margin: 0; overflow-wrap: anywhere; }
 .flow-arrays .array-viewport { padding: 6px 0; }
 .flow-arrays .bars-scene { --plot-height: clamp(72px, 25cqh, 190px); }

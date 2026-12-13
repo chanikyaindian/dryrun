@@ -1,6 +1,17 @@
 import { select } from 'd3-selection';
 import { zoom, zoomIdentity } from 'd3-zoom';
 
+const controlPaths = {
+  pan: 'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',
+  zoomOut: 'M5 12h14',
+  zoomIn: 'M5 12h14M12 5v14',
+  fit: 'M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5M8 9h8v6H8z',
+  up: 'M6 15l6-6 6 6',
+  down: 'M6 9l6 6 6-6',
+  drag: 'M9 5h.2M15 5h.2M9 12h.2M15 12h.2M9 19h.2M15 19h.2',
+  hide: 'M6 6l12 12M6 18L18 6',
+};
+
 export function createStageControls(stage, announce, onInteract, onHidden) {
   const order = [];
   const hidden = new Map();
@@ -51,13 +62,26 @@ export function createStageControls(stage, announce, onInteract, onHidden) {
     announce(card.querySelector('.hd')?.textContent + ' moved to position ' + (orderedIds().indexOf(id) + 1));
   }
 
-  function button(action, label, symbol) {
+  function button(action, label) {
     const control = document.createElement('button');
     control.type = 'button';
     control.dataset.action = action;
     control.title = label;
     control.setAttribute('aria-label', label);
-    control.textContent = symbol;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('aria-hidden', 'true');
+    path.setAttribute('d', controlPaths[action]);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', action === 'drag' ? '3' : '1.9');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    svg.append(path);
+    control.append(svg);
     return control;
   }
 
@@ -143,12 +167,12 @@ export function createStageControls(stage, announce, onInteract, onHidden) {
         tools.className = 'card-actions';
         tools.toggleAttribute('data-zoom-actions', zoomable);
         if (zoomable) {
-          const pan = button('pan', 'Pan diagram', 'Pan');
+          const pan = button('pan', 'Pan diagram');
           pan.setAttribute('aria-pressed', String(panModes.get(card.dataset.vizId)));
-          tools.append(pan, button('zoomOut', 'Zoom out', '−'), button('zoomIn', 'Zoom in', '+'), button('fit', 'Fit diagram', 'Fit'));
+          tools.append(pan, button('zoomOut', 'Zoom out'), button('zoomIn', 'Zoom in'), button('fit', 'Fit diagram'));
         }
-        tools.append(button('up', 'Move card up', '↑'), button('down', 'Move card down', '↓'),
-          button('drag', 'Drag card to reorder', '⠿'), button('hide', 'Hide visualization', '×'));
+        tools.append(button('up', 'Move card up'), button('down', 'Move card down'),
+          button('drag', 'Drag card to reorder'), button('hide', 'Hide visualization'));
         card.append(tools);
       }
     }

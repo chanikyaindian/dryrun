@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { traceTiming } from '../js/views/motion.js';
 import { display, type TopicEvent, type TopicView } from './topicModel';
 
 function HeapTree({ values, active }: { values: NonNullable<TopicView['heap']>; active?: number[] }) {
@@ -109,12 +110,14 @@ export function TopicPanel({ view, cue, motion = false, speed = 560, showKey = f
       animations.push(marker.animate([
         { transform: `translate(${previous.x - position.x}px, ${previous.y - position.y}px)` },
         { transform: 'translate(0, 0)' },
-      ], { duration: Math.min(320, Math.max(90, speed * .56)), easing: 'cubic-bezier(.25,.8,.25,1)' }));
+      ], traceTiming(speed)));
     }
     pointerPositions.current = positions;
     if (moving && cue) {
       for (const element of panel.querySelectorAll('[data-topic-cue]')) {
-        animations.push(element.animate([{ opacity: .46 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' }));
+        animations.push(element.animate([
+          { opacity: .64, translate: '0 4px' }, { opacity: 1, translate: '0 0' },
+        ], traceTiming(speed)));
       }
     }
     return () => animations.forEach(animation => animation.cancel());

@@ -1,6 +1,7 @@
 import { FlowValues } from './FlowValues';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, CodeXml, ListTree, Maximize, Minimize, Minus, Pause, Play, Plus, RotateCcw, Settings2, Variable } from 'lucide-react';
+import { crossing, traceTiming } from '../js/views/motion.js';
 import { rp } from '../js/views/basic.js';
 import { displayEdges, graphLayout } from '../js/views/graph-layout.js';
 import { kind, netOf, pointLayout } from '../js/views/structures.js';
@@ -17,16 +18,15 @@ import { VisualPicker, type VisualSelection } from './VisualPicker';
 import { VariableSnapshot } from './VariableSnapshot';
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const duration = (speed: number) => Math.min(320, Math.max(110, speed * .62));
 const format = (value: unknown) => value === null ? 'None' : typeof value === 'boolean' ? value ? 'True' : 'False' : String(value);
 function animate(element: Element | null | undefined, frames: Keyframe[], speed: number) {
   if (!element || reduced()) return;
-  return element.animate(frames, { duration: duration(speed), easing: 'cubic-bezier(.25,.8,.25,1)' });
+  return element.animate(frames, traceTiming(speed));
 }
 function useCue(host: React.RefObject<HTMLElement | null>, beat: Beat | undefined, moving: boolean, speed: number) {
   useLayoutEffect(() => {
     if (!moving || !beat || !['enqueue', 'dequeue', 'call', 'return', 'write', 'link', 'topic'].includes(beat.kind)) return;
-    const animation = animate(host.current?.querySelector('[data-cue]'), [
+    const animation = animate(host.current?.querySelector('[data-cue]:not(.linked-edge)'), [
       { opacity: .36, scale: .94 }, { opacity: 1, scale: 1 },
     ], speed);
     return () => animation?.cancel();
@@ -59,9 +59,10 @@ function ArrayScene({ replay, step, stepIndex, beat, moving, speed, scene = repl
     const host = slots.current;
     const positions = new Map<string, number>();
     const animations: Animation[] = [];
+    const left = host?.getBoundingClientRect().left ?? 0;
     for (const marker of host?.querySelectorAll<HTMLElement>('[data-array-pointer]') ?? []) {
       const name = marker.dataset.arrayPointer!;
-      const x = marker.getBoundingClientRect().left - host!.getBoundingClientRect().left;
+      const x = marker.getBoundingClientRect().left - left;
       const previous = pointerPositions.current.get(name);
       positions.set(name, x);
       if (moving && previous !== undefined && previous !== x) {
@@ -79,17 +80,12 @@ function ArrayScene({ replay, step, stepIndex, beat, moving, speed, scene = repl
     if (beat.kind === 'swap' && elements[0] && elements[1]) {
       const delta = elements[1].getBoundingClientRect().left - elements[0].getBoundingClientRect().left;
       elements.forEach((element, index) => {
-        const x = index === 0 ? delta : -delta, arc = index === 0 ? -22 : 16;
-        const animation = animate(element, [
-          { transform: 'translateX(' + x + 'px)' },
-          { transform: 'translate(' + x / 2 + 'px,' + arc + 'px)' },
-          { transform: 'translate(0,0)' },
-        ], speed);
+        const animation = animate(element, crossing(index === 0 ? delta : -delta), speed);
         if (animation) animations.push(animation);
       });
     } else if (beat.kind === 'write') {
       for (const element of elements) {
-        const animation = animate(element, [{ opacity: .35 }, { opacity: 1 }], speed);
+        const animation = animate(element, [{ opacity: .6, translate: '0 7px' }, { opacity: 1, translate: '0 0' }], speed);
         if (animation) animations.push(animation);
       }
     }
@@ -97,6 +93,8 @@ function ArrayScene({ replay, step, stepIndex, beat, moving, speed, scene = repl
   }, [beat, moving, speed]);
 
   if (!values.length) return <p className="scene-empty">{step.H[scene.id!] ? scene.name + ' is empty.' : 'Waiting for ' + scene.name + '.'}</p>;
+  const pair = beat?.cells?.length === 2 && (beat.kind === 'compare' || beat.kind === 'swap')
+    ? [...beat.cells].sort((a, b) => a - b) : undefined;
   const span = max - min;
   const scale = span === Infinity ? .5 : 1;
   const scaledSpan = max * scale - min * scale;
@@ -116,11 +114,14 @@ function ArrayScene({ replay, step, stepIndex, beat, moving, speed, scene = repl
           height: Math.abs(Number(value) * scale) / scaledSpan * 84 + '%',
           ...(Number(value) < 0 ? { top: zero + '%' } : { bottom: (100 - zero) + '%' }),
         } : undefined;
-        return <div key={index} className="array-slot" data-slot={index} data-outside={Boolean(outside)}
+        return <div key={index} className="array-slot" data-slot={index} data-negative={bars && Number(value) < 0} data-outside={Boolean(outside)}
           data-active={active || probe} data-read={!active && !probe && reads.includes(index)} data-changed={active && ['swap', 'write'].includes(beat?.kind ?? '')}>
           <div className="glyph-track"><div className="array-glyph" style={glyph}>
             <span title={format(value)}>{isAtom(value) ? format(value) : rp(step.H, value)}</span>
-          </div></div>
+          </div>
+            {pair && pair[0] === index && pair[1] < values.length && pair[1] !== index &&
+              <span className="array-bracket" aria-hidden="true" style={{ '--distance': pair[1] - index } as CSSProperties} />}
+          </div>
           <span className="array-index">{index}</span>
           <span className="array-role">{[...new Set(roles)].map(name => <span key={name} data-array-pointer={name} title={name}>{name}</span>)}</span>
         </div>;
@@ -135,14 +136,16 @@ function GraphScene({ scene, step, current, processed, tracksVisits, components,
 }) {
   const baseline = scene.network!;
   const snapshot = step.H[scene.id!];
-  const graph = snapshot ? netOf(snapshot, step, 'graph') as Network | null : null;
+  const graph = useMemo(() => snapshot ? netOf(snapshot, step, 'graph') as Network | null : null, [step, snapshot]);
   const layout = useMemo(() => graphLayout(baseline, 640, 372), [baseline]);
-  const radius = Math.min(24, layout.radius, 420 / Math.max(baseline.N.length, graph?.N.length ?? 0));
+  const radius = Math.min(29, layout.radius * .92, 420 / Math.max(baseline.N.length, graph?.N.length ?? 0));
   const extras = graph?.N.filter(node => !layout.positions.has(node)) ?? [];
   const point = (node: Network['N'][number]) => layout.positions.get(node) ??
     [160 + (extras.indexOf(node) + 1) * 320 / (extras.length + 1), 186];
   const queueRef = scene.queue ? scopeValue(step, scene.queue) : undefined;
   const queue = queueRef && typeof queueRef === 'object' && queueRef.r ? step.H[String(queueRef.r)]?.v ?? [] : [];
+  const queued = new Set(queue);
+  const visited = new Set(processed);
   return <div className="graph-scene">
     <div className="diagram-window">
       <svg className="watch-graph" viewBox="0 0 640 372" role="img" aria-label="Graph and active traversal">
@@ -158,7 +161,7 @@ function GraphScene({ scene, step, current, processed, tracksVisits, components,
               !graph?.dir && Object.is(edge[1], from) && Object.is(edge[0], to)));
             const dx = x2 - x1, dy = y2 - y1, length = Math.hypot(dx, dy) || 1;
             const marker = graph?.dir ? active ? 'url(#watch-arrow-active)' : 'url(#watch-arrow)' : undefined;
-            return <g key={i} className="watch-edge" data-active={active}>
+            return <g key={i} className="watch-edge" data-active={active} data-reverse={active && Object.is(edge?.[0], to)}>
               {Object.is(from, to) ? <path pathLength="1" d={'M' + (x1 - 13) + ' ' + (y1 - radius) + 'c-36 -40 58 -40 27 0'} markerEnd={marker} /> :
                 <line pathLength="1" x1={x1 + dx / length * (radius + 1)} y1={y1 + dy / length * (radius + 1)}
                   x2={x2 - dx / length * (radius + 4)} y2={y2 - dy / length * (radius + 4)} markerEnd={marker} />}
@@ -169,9 +172,10 @@ function GraphScene({ scene, step, current, processed, tracksVisits, components,
             const [x, y] = point(node);
             const active = Object.is(node, current);
             return <g key={i} transform={'translate(' + x + ' ' + y + ')'} className="watch-node" data-active={active}
-              data-queued={queue.some(value => Object.is(node, value))} data-processed={processed.some(value => Object.is(node, value))}>
-              <title>{format(node)}{active ? ', current node' : processed.includes(node) ? ', visited' : ', unvisited'}</title><circle r={radius} />
-              <text textAnchor="middle" dy=".35em" style={{ fontSize: Math.min(16, radius * .72) }}>{format(node).slice(0, 8)}</text>
+              data-queued={queued.has(node)} data-processed={visited.has(node)}>
+              <title>{format(node)}{active ? ', current node' : queued.has(node) ? ', in queue' : visited.has(node) ? ', visited' : ', unvisited'}</title><circle r={radius} />
+              {active && <circle className="node-halo" r={radius + 5} aria-hidden="true" />}
+              <text textAnchor="middle" dy=".35em" style={{ fontSize: Math.min(19, radius * .76, radius * 2.6 / Math.max(1, format(node).slice(0, 8).length)) }}>{format(node).slice(0, 8)}</text>
             </g>;
           })}
         </g>
@@ -182,8 +186,8 @@ function GraphScene({ scene, step, current, processed, tracksVisits, components,
       <span>Removal order</span><ol>{processed.slice(-20).map((value, i) => <li key={i}>{format(value)}</li>)}</ol>
     </div>}
     {graph && <div className="graph-progress">
-      {tracksVisits && <span>{graph.N.filter(node => processed.includes(node)).length} of {graph.N.length} visited</span>}
-      <span className="graph-key"><span><i data-key="active" />Current</span>{(tracksVisits || scene.queue) && <span><i data-key="visited" />Visited</span>}</span>
+      {tracksVisits && <span>{graph.N.filter(node => visited.has(node)).length} of {graph.N.length} visited</span>}
+      <span className="graph-key"><span><i data-key="active" />Current</span>{scene.queue && <span><i data-key="queued" />Queued</span>}{(tracksVisits || scene.queue) && <span><i data-key="visited" />Visited</span>}</span>
     </div>}
     {!!components.length && <div className="graph-components" aria-label="Completed components">
       <strong>Components</strong><ol>{components.map((group, i) => <li key={i}>[{group.map(format).join(', ')}]</li>)}</ol>
@@ -193,7 +197,32 @@ function GraphScene({ scene, step, current, processed, tracksVisits, components,
 
 function QueueScene({ queue, beat, step, moving, speed }: { queue: unknown[]; beat?: Beat; step: Step; moving: boolean; speed: number }) {
   const host = useRef<HTMLElement>(null);
-  useCue(host, beat, moving, speed);
+  const previous = useRef<{ x: number; y: number }[]>([]);
+  useLayoutEffect(() => {
+    const list = host.current?.querySelector('ol');
+    if (!list) { previous.current = []; return; }
+    const nodes = Array.from(list.children);
+    const before = previous.current;
+    const positions = nodes.map(node => {
+      const { left: x, top: y } = node.getBoundingClientRect();
+      return { x, y };
+    });
+    previous.current = positions;
+    if (!moving || reduced() || (beat?.kind !== 'enqueue' && beat?.kind !== 'dequeue') || nodes.length > 80) return;
+    const shift = (beat.queueChange?.end ?? (beat.kind === 'dequeue' ? 'front' : 'back')) === 'front' ? before.length - nodes.length : 0;
+    const animations: Animation[] = [];
+    nodes.forEach((node, i) => {
+      const from = before[i + shift], to = positions[i];
+      const dx = from ? from.x - to.x : shift < 0 ? -20 : 20;
+      const dy = from ? from.y - to.y : 0;
+      if (!dx && !dy) return;
+      animations.push(node.animate([
+        { transform: 'translate(' + dx + 'px,' + dy + 'px)', opacity: from ? 1 : 0 },
+        { transform: 'translate(0,0)', opacity: 1 },
+      ], traceTiming(speed)));
+    });
+    return () => animations.forEach(animation => animation.cancel());
+  }, [step, beat, moving, speed]);
   const active = beat?.kind === 'enqueue' ? beat.queueChange?.end === 'front' ? 0 : queue.length - 1 : -1;
   return <section ref={host} className="watch-queue" aria-label="Queue">
     <span>Queue (front on left)</span>
@@ -311,7 +340,7 @@ function LinkedScene({ scene, step, beat, moving, speed, pointers, changes }: {
   if (!nodes.length) return <p className="scene-empty">Nodes will appear as they are created.</p>;
   return <div className="linked-scroll" ref={host}>
     <svg className="linked-plot" width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Node links">
-      <defs><marker id="linked-tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7Z" fill="var(--watch-accent)" /></marker></defs>
+      <defs><marker id="linked-tip" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7Z" fill="var(--watch-accent)" /></marker></defs>
       {guide && origin && <g className="linked-guide"><line x1={origin[0]} y1={origin[1] + 18} x2={guide.x} y2={guide.y - 12} />
         <text x={guide.x} y={guide.y} textAnchor="middle">{side} · empty</text></g>}
       {shown.flatMap(node => node.links.flatMap(link => {
@@ -329,9 +358,10 @@ function LinkedScene({ scene, step, beat, moving, speed, pointers, changes }: {
           `M${x1} ${y1 + 18} L${x2} ${y2 - 21}`;
         const active = Boolean(changes?.[node.id]?.includes(link.field) || (beat?.link?.from === node.id && beat.link.field === link.field));
         return [<g key={node.id + link.field}>
-          <path className="linked-edge" d={path} markerEnd="url(#linked-tip)"
+          <path className="linked-edge" pathLength={active && !secondary ? 1 : undefined} d={path} markerEnd="url(#linked-tip)"
             data-active={active} data-secondary={secondary} data-cue={active ? '' : undefined}><title>{link.field}</title></path>
-          {(tree || secondary) && <text className="linked-side" x={(x1 + x2) / 2 + 7} y={arc ? y1 + rise / 2 - 8 : (y1 + y2) / 2 - 4}>{link.field}</text>}
+          {(tree || secondary) && <text className="linked-side" textAnchor={arc ? 'middle' : direction < 0 ? 'end' : 'start'}
+            x={(x1 + x2) / 2 + (arc ? 0 : direction * 10)} y={arc ? y1 + rise / 2 - 8 : (y1 + y2) / 2 - 4}>{link.field}</text>}
         </g>];
       }))}
       {shown.map(node => {
@@ -435,9 +465,21 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
     } else if (name) selected.set(companion, name);
   }
   if (full) for (const [id, name] of pinned) if (selection !== null || id !== scene?.id) selected.set(id, name);
-  const processed = scene?.kind === 'graph' ? scene.queue
-    ? beats.slice(0, position + 1).filter(event => event.kind === 'dequeue').map(event => event.node)
-    : replay?.watch.graphVisits.filter(visit => visit.index <= index).map(visit => visit.node) ?? [] : [];
+  const processed = useMemo(() => {
+    if (scene?.kind !== 'graph') return [];
+    if (scene.queue) {
+      const nodes = [];
+      for (let i = 0; i <= position; i++) {
+        const event = beats[i];
+        if (event.kind === 'dequeue') nodes.push(event.node);
+      }
+      return nodes;
+    }
+    return replay?.watch.graphVisits.filter(visit => visit.index <= index).map(visit => visit.node) ?? [];
+  }, [scene, beats, position, replay, index]);
+  const components = useMemo(() => scene?.kind === 'graph'
+    ? replay?.watch.graphComponents.filter(group => group.index <= index).map(group => group.nodes) ?? []
+    : [], [scene, replay, index]);
   const leave = () => {
     settings.current?.removeAttribute('open');
     const node = surface.current;
@@ -514,7 +556,8 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
   const executedLine = step?.error || step?.exc ? step.l :
     beat?.decision?.line ?? beat?.topic?.line ?? replay?.steps[index - 1]?.l;
   const snippet = executedLine ? lines[executedLine - 1]?.trim() : undefined;
-  const narration = replay ? narrateStep(replay, index, lines) : 'Choose an example or run your own code.';
+  const narration = useMemo(() => replay ? narrateStep(replay, index, lines) : 'Choose an example or run your own code.',
+    [replay, index, lines]);
   const caption = <div className="watch-operation" data-error={beat?.kind === 'error'}>
     <div className="operation-label"><i />{operation}{decision && !snippet ? <span>{decisionLocation(decision)}</span> : null}</div>
     <p className="watch-caption" aria-live={playing ? 'off' : 'polite'}>
@@ -560,7 +603,7 @@ export function Watch({ active, replay, index, playing, motion, speed, onMove, o
             scene.kind === 'queue' ? <QueueScene queue={sceneStep.H[scene.id!]?.v ?? []} beat={beat} step={sceneStep} moving={motion} speed={speed} /> :
             scene.kind === 'graph' ? <GraphScene scene={scene} step={sceneStep} current={step?.done ? undefined : replay.watch.currentNodes.get(index)}
               processed={processed} tracksVisits={replay.watch.graphVisits.length > 0}
-              components={replay.watch.graphComponents.filter(group => group.index <= index).map(group => group.nodes)} beat={beat} moving={motion} speed={speed} zoom={zoom} /> :
+              components={components} beat={beat} moving={motion} speed={speed} zoom={zoom} /> :
             scene.kind === 'linked' ? <LinkedScene scene={scene} step={sceneStep} beat={beat} moving={motion} speed={speed} /> :
             model ? <div className="decision-lesson">
               <DecisionState model={model} index={index} decision={beat?.decision} moving={motion} />

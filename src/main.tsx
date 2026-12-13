@@ -1,4 +1,4 @@
-import { Component, type ReactNode, lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { Component, type ReactNode, type ComponentType, lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { StudyPage, StudyNote } from './Study';
 import { Landing } from './Landing';
 import { roadmap, visualizer, compiler, follow, interview, origin, pages, parseRoute, routeFor, pageSchema, type Mode } from './pages';
@@ -6,6 +6,8 @@ import { createRoot } from 'react-dom/client';
 import { Group, Panel, Separator, type Layout } from 'react-resizable-panels';
 import { FileOutput, MessageCircleQuestion, Activity, BookOpen, GraduationCap, CircleAlert, CodeXml, ListTree, Maximize, Minimize, Moon, Sun, Variable, X } from 'lucide-react';
 import { Engine } from '../js/engine/engine.js';
+import { pressure } from '../js/engine/pressure.js';
+import { canPreload, scheduleCompiler } from '../js/engine/preload.js';
 import { SAMPLES } from '../js/samples.js';
 import { narrateStep } from './stepNarration';
 import { Inspector, type InspectionTab } from './Inspector';
@@ -28,6 +30,7 @@ import '../css/library.css';
 import '../css/studio.css';
 import '../css/study.css';
 import '../css/landing.css';
+import '../css/structures.css';
 import '@fontsource-variable/space-grotesk';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/600.css';
@@ -35,9 +38,28 @@ import '@fontsource/ibm-plex-mono/600.css';
 const draftKey = 'dryrun.draft.v1';
 // Keep the existing storage key so saved interview edits still load.
 const catalogDraftKey = 'dryrun.interview-drafts.v1';
-const Stage = lazy(() => import('./Stage').then(module => ({ default: module.Stage })));
-const Watch = lazy(() => import('./Watch').then(module => ({ default: module.Watch })));
-const PythonEditor = lazy(() => import('./PythonEditor').then(module => ({ default: module.PythonEditor })));
+// A resolved dynamic import still suspends on its first React.lazy mount.
+// Pin the renderer for each mount so background completion can't reset state.
+function preloadable<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
+  let ready: ComponentType<P> | undefined;
+  let pending: ReturnType<typeof load> | undefined;
+  const preload = () => pending ??= load().then(module => {
+    ready = module.default;
+    return module;
+  }).catch(error => {
+    pending = undefined;
+    throw error;
+  });
+  const Lazy = lazy(preload);
+  function View(props: P) {
+    const [Renderer] = useState<ComponentType<P>>(() => ready ?? Lazy);
+    return <Renderer {...props} />;
+  }
+  return Object.assign(View, { preload });
+}
+const Stage = preloadable(async () => ({ default: (await import('./Stage')).Stage }));
+const Watch = preloadable(async () => ({ default: (await import('./Watch')).Watch }));
+const PythonEditor = preloadable(async () => ({ default: (await import('./PythonEditor')).PythonEditor }));
 let interviewModule: typeof import('./InterviewCatalog') | undefined;
 function loadInterview() {
   return import('./InterviewCatalog').then(module => (interviewModule = module));
@@ -53,14 +75,10 @@ const media = window.matchMedia('(max-width: 760px)');
 const subscribeRuntime = (listener: () => void) => Engine.subscribe(listener);
 const runtimeStatus = () => Engine.status;
 
-function canWarmPythonInBackground() {
-  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } };
-  return navigator.onLine && document.visibilityState === 'visible' && !connection?.saveData &&
-    connection?.effectiveType !== 'slow-2g' && connection?.effectiveType !== '2g';
-}
-
 function warmPythonOnIntent() {
-  if (canWarmPythonInBackground()) void Engine.init();
+  if (!canPreload() || pressure.busy()) return;
+  void Engine.init();
+  void PythonEditor.preload().catch(() => {});
 }
 const horizontalDefault: Layout = { editor: 36, results: 64 };
 const writeDefault: Layout = { editor: 55, results: 45 };
@@ -164,6 +182,8 @@ function App() {
   visibleDocument.current = { key: docKey, code: source };
   const mobile = useSyncExternalStore(callback => { media.addEventListener('change', callback); return () => media.removeEventListener('change', callback); }, () => media.matches);
   const { replay, index, pending, playing } = playback;
+  const busy = useSyncExternalStore(pressure.subscribe, pressure.busy);
+  const motion = playback.motion && !busy;
   const currentReplay = useRef(replay);
   currentReplay.current = replay;
   const isRunning = useRef(false);
@@ -226,8 +246,13 @@ function App() {
     const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [mode, mobile, workspaceTab, inspectFullscreen]);
-  // A completed program needs no new interpreter for playback. Warm a fresh
-  // worker when editing resumes, or let an explicit Run request it directly.
+  // Playback consumes the recorded trace. Only the editor needs a standby.
+  useEffect(() => {
+    if (!writing) Engine.discardStandby();
+    const check = () => { if (!canPreload()) Engine.discardStandby(); };
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
+  }, [writing]);
   const preparePython = writing && !terminalMatches && !sameSource;
   useEffect(() => {
     if (preparePython && !Engine.ready && !document.hidden) void Engine.init();
@@ -296,6 +321,7 @@ function App() {
     const last = recorded.current;
     const cached = !outputOnly && last?.source.key === document.key && last.source.code === document.code ? last : null;
     recorded.current = null;
+    if (cached?.trace) Engine.discardStandby();
     if (!cached) {
       setElapsed(undefined);
       setConsoleResult(undefined);
@@ -336,7 +362,7 @@ function App() {
         const reusable = trace.length > 1 || finalStep?.syntax || sample;
         recorded.current = { source: document, trace: reusable ? trace : undefined, inputs: reusable ? [] : inputs };
         // Load playback code after output is available, off the first-run path.
-        void Promise.all([import('./createReplay'), import('./Stage'), import('./Watch')]).catch(() => {});
+        if (canPreload()) void Promise.all([import('./createReplay'), Stage.preload(), Watch.preload()]).catch(() => {});
         setConsoleResult(finalStep);
         setDraftIssue(finalStep?.syntax ? { source: document.code, step: finalStep } : null);
         dispatch({ type: 'console-ready' });
@@ -628,7 +654,8 @@ function App() {
     onSeek={index => dispatch({ type: 'seek', index })} onStep={index => dispatch({ type: 'step', index })} onPlay={() => dispatch({ type: 'play' })} />;
 
   return <div className={'app-shell is-' + (watching ? 'watching' : writing ? 'writing' : mode)}
-    style={{ '--dur': Math.min(.65, prefs.speed * .6 / 1000) + 's' } as CSSProperties}>
+    data-performance={busy ? 'reduced' : 'normal'}
+    style={{ '--dur': busy ? '0s' : Math.min(.65, prefs.speed * .6 / 1000) + 's' } as CSSProperties}>
     <header className="topbar" id="app-navbar" hidden={inspectFullscreen} inert={immersed}>
       <button className="skip-link" type="button" onClick={() => document.querySelector<HTMLElement>('.app-shell main:not([hidden])')?.focus()}>Skip to content</button>
       <a href="/" className="identity" aria-label="Dryrun home"><span className="brand-icon" aria-hidden="true"><svg viewBox="0 0 36 36" fill="currentColor">
@@ -760,11 +787,11 @@ function App() {
                 {showFullscreenVariables && <VariableSnapshot key={replay?.id} id="inspect-fullscreen-variables" label="Full screen variables" fullscreen
                   pinned={pinnedVariables} onPin={togglePin}
                   step={step} previous={previous} hiddenVariables={hiddenVariables} onHideVariable={hideVariable} onRestoreVariables={restoreVariables} />}
-                {inspectView === 'calls' && <CallTreePanel id="inspect-view" replay={replay} index={index} motion={playback.motion} speed={prefs.speed}
+                {inspectView === 'calls' && <CallTreePanel id="inspect-view" replay={replay} index={index} motion={motion} speed={prefs.speed}
                   fit={inspectTreeFit} onFit={setInspectTreeFit} beat={replay?.watch.beats.find(beat => beat.index === index)} />}
                 <div className="stage-shell" id="inspect-view-visuals-panel" hidden={inspectView !== 'visuals'} role="tabpanel" aria-labelledby="inspect-view-visuals">
                   <Suspense fallback={<p className="scene-empty" role="status">Preparing the visualization…</p>}>
-                  <Stage replay={replay} index={index} focus={focusedVariable} speed={prefs.speed} motion={playback.motion}
+                  <Stage replay={replay} index={index} focus={focusedVariable} speed={prefs.speed} motion={motion}
                     selection={selection}
                     pinned={pinnedVariables}
                     visible={inspecting && inspectView === 'visuals' && (!mobile || activeWorkspaceTab === 'visualize')} onInteract={pause} desktop={!mobile} />
@@ -789,7 +816,7 @@ function App() {
 
     {watching && (pending || playback.error) && <div className={'watch-status' + (playback.error ? ' error' : '')} role={playback.error ? 'alert' : 'status'}>{runMessage}</div>}
     {watching && <Suspense fallback={<p className="scene-empty" role="status">Opening playback…</p>}>
-    <Watch active={watching} replay={replay} index={index} playing={playing} motion={playback.motion} speed={prefs.speed} allSteps={allWatchSteps}
+    <Watch active={watching} replay={replay} index={index} playing={playing} motion={motion} speed={prefs.speed} allSteps={allWatchSteps}
       onMove={direction => dispatch({ type: 'beat', direction, allSteps: allWatchSteps })} onSeek={index => dispatch({ type: 'seek', index })}
       onPlay={() => dispatch({ type: 'play', watch: true, allSteps: allWatchSteps })} onFullscreen={setImmersed}
       onDetail={allSteps => { pause(); setPrefs(old => ({ ...old, watchSteps: allSteps })); }}
@@ -834,7 +861,9 @@ function isLanding() {
 if (isLanding()) {
   const dark = !!loadPreferences().dark;
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  root.render(<AppBoundary><Landing dark={dark} onIntent={warmPythonOnIntent} onCompiler={() => {
+  const preload = scheduleCompiler(warmPythonOnIntent, () => Engine.releaseIdle(), window, pressure);
+  root.render(<AppBoundary><Landing dark={dark} onIntent={preload.onIntent} onCompiler={() => {
+    preload.takeOver();
     history.pushState(null, '', compiler);
     window.scrollTo(0, 0);
     void Engine.init();
@@ -848,6 +877,9 @@ if (isLanding()) {
   root.render(<StudyPage path={studyPath} />);
 } else if (isInterviewLesson()) void loadInterview().catch(() => {}).finally(startApp);
 else {
-  if (studyPath === compiler) void Engine.init();
+  if (studyPath === compiler) {
+    void Engine.init();
+    void PythonEditor.preload().catch(() => {});
+  }
   startApp();
 }
