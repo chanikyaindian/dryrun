@@ -24,7 +24,7 @@ export const topics: [ExampleName, Group, string][] = [
 ];
 
 export type Mode = 'library' | 'interview' | 'write' | 'watch' | 'inspect';
-export const origin = 'https://dryrun.maaya.tech';
+export const origin = 'https://dryrun.cool';
 export const compiler = '/python-compiler/';
 export const library = '/examples/';
 export const roadmap = '/python-dsa/';

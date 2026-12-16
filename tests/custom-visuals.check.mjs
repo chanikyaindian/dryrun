@@ -155,7 +155,7 @@ test('all course examples route to the main compiler and reproduce the printed o
     for (const item of items) {
       const key = 'course:' + item.id;
       for (const mode of ['write', 'watch', 'inspect']) {
-        const url = new URL(routeFor(mode, key), 'https://dryrun.maaya.tech');
+        const url = new URL(routeFor(mode, key), 'https://dryrun.cool');
         assert.equal(url.pathname, '/python-compiler/');
         assert.deepEqual(parseRoute(url), { mode, key, invalid: false });
       }

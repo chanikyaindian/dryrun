@@ -13,9 +13,9 @@ Open the URL printed by Vite. Run `npm run build` for a static site in `dist/` a
 
 ## Publishing
 
-The build targets the root of https://dryrun.maaya.tech. Publish the entire `dist/` directory, including the generated directories for the compiler, interview catalog and examples. Serve directory indexes and keep the separate sandbox headers in `render.yaml`. Use the included 404 page for missing files. Set the canonical origin in `src/pages.ts` if the domain changes and update the matching release test.
+The build targets the root of https://dryrun.cool. Publish the entire `dist/` directory, including the generated directories for the compiler, interview catalog and examples. Serve directory indexes and keep the separate sandbox headers in `render.yaml`. Use the included 404 page for missing files. Set the canonical origin in `src/pages.ts` if the domain changes and update the matching release test.
 
-Run `npm run check:launch` with Node.js and Python 3.11+ available to build the site and check the generated HTML, sitemap, social image, runner policy, navigation and replays. After publishing, verify the HTTPS headers, open a deep link directly, run a custom program and submit `https://dryrun.maaya.tech/sitemap.xml` in your verified search console.
+Run `npm run check:launch` with Node.js and Python 3.11+ available to build the site and check the generated HTML, sitemap, social image, runner policy, navigation and replays. After publishing, verify the HTTPS headers, open a deep link directly, run a custom program and submit `https://dryrun.cool/sitemap.xml` in your verified search console.
 
 ## Using dryrun
 

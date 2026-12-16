@@ -14,7 +14,7 @@ import { interviewCatalog } from '../js/interview-catalog.js';
 import { interviewLessons } from '../js/interview-lessons.js';
 
 const read = file => readFileSync(file, 'utf8');
-const origin = 'https://dryrun.maaya.tech';
+const origin = 'https://dryrun.cool';
 
 test('static Python foundations lead into 15 ordered patterns with paired practice links', () => {
   const html = read('dist/python-dsa/index.html');
