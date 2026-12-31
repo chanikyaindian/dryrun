@@ -46,17 +46,18 @@ const subject: Partial<Record<ExampleName, string>> = {
   Intervals: 'Merge Intervals in Python | Step-by-Step Visualization',
   Heap: 'Python Min-Heap Visualizer | Push and Pop with heapq',
 };
+export const compilerHeading = 'Free online Python compiler';
 export const pages = [
-  { path: '/', title: 'Online Python Compiler & DSA Visualizer · Dryrun', heading: 'See Python in motion.',
-    description: 'Write and run Python online, visualize algorithms line by line and explore data structures. Learn DSA with 18 editable examples and 150 interview walkthroughs.' },
+  { path: '/', title: 'Free DSA Visualizer for Python · Dryrun', heading: 'See Python in motion.',
+    description: 'Step through Python with Dryrun’s DSA code visualizer. Watch arrays change, follow graph traversals and trace recursion in 18 editable examples or your own code.' },
   { path: library, title: '18 Interactive Python Algorithm Examples · Dryrun', heading: 'Learn DSA with Python.',
     description: 'Explore 18 Python examples by topic. Edit the code and replay sorting, graph traversal, recursion, backtracking and dynamic programming step by step.' },
   { path: roadmap, title: 'Python DSA Roadmap | Foundations and 15 Patterns · Dryrun', heading: 'Python DSA roadmap',
     description: 'Learn Python foundations and 15 DSA patterns with visual walkthroughs, example code and practice problems from LeetCode’s Top Interview 150.' },
-  { path: visualizer, title: 'Python Code Visualizer | Step-by-Step Execution · Dryrun', heading: 'Python code visualizer',
-    description: 'See how a Python visualizer works with a two-step binary search trace. Inspect variables, follow recursive calls and run your own code in the browser.' },
-  { path: compiler, title: 'Online Python Compiler with Code Visualizer · Dryrun', heading: 'Online Python compiler',
-    description: 'Write and run Python in your browser. Enter input, inspect output, follow variables and replay each line with the interactive Python visualizer.' },
+  { path: visualizer, title: 'Python Code Visualizer | Dry Run Python Online · Dryrun', heading: 'Python code visualizer',
+    description: 'Follow a dry run of binary search in two steps, then trace your own Python code. Inspect variables, replay each line and explore recursive calls.' },
+  { path: compiler, title: 'Free Online Python Compiler with Input and Output · Dryrun', heading: compilerHeading,
+    description: 'Run Python in your browser with Dryrun’s free online compiler. Type input, see console output and visualize your code line by line. No sign-up or installation.' },
   { path: interview, title: 'Top Interview 150 · Python Solutions & Visualizations | Dryrun', heading: 'Top Interview 150',
     description: 'Practice 150 interview problems with editable Python solutions. Filter by topic and difficulty, save problems and replay each algorithm step by step.' },
   ...topics.map(([name, , summary]) => ({
@@ -66,17 +67,46 @@ export const pages = [
   })),
 ];
 
+const site = {
+  '@type': 'WebSite', '@id': origin + '/#website', url: origin + '/',
+  name: 'Dryrun', alternateName: new URL(origin).hostname, inLanguage: 'en',
+};
+
+function breadcrumbs(path: string, heading: string) {
+  const trail = [[site.name, '/']];
+  if (examples.has(path)) trail.push(['Python examples', library]);
+  if (path.startsWith('/problems/')) trail.push(['Top Interview 150', interview]);
+  if (path.startsWith(roadmap) && path !== roadmap) trail.push(['Python DSA roadmap', roadmap]);
+  trail.push([path === library ? 'Python examples' : heading, path]);
+  return {
+    '@type': 'BreadcrumbList',
+    itemListElement: trail.map(([name, href], index) => ({
+      '@type': 'ListItem', position: index + 1, name, item: origin + href,
+    })),
+  };
+}
+
 // Only published examples belong in metadata. Never serialize a local draft.
-export function pageSchema({ path, title, description }: typeof pages[number], lessonCode?: string) {
+export function pageSchema({ path, title, heading, description }: typeof pages[number], lessonCode?: string) {
+  const context = { '@context': 'https://schema.org' };
+  const application = {
+    '@type': 'WebApplication', applicationCategory: 'EducationalApplication', operatingSystem: 'Any', isAccessibleForFree: true,
+  };
+  if (path === '/') return {
+    ...context, ...site, description,
+    mainEntity: { ...application, name: site.name, url: site.url, description },
+  };
+  const page = { ...context, url: origin + path, name: title, description, inLanguage: 'en' };
+  const breadcrumb = breadcrumbs(path, heading);
+  if (path === interview || path === library) return { ...page, '@type': 'CollectionPage', isPartOf: site, breadcrumb };
   const sample = examples.get(path);
   const code = sample ? SAMPLES[sample] : lessonCode;
   return {
-    '@context': 'https://schema.org', url: origin + path, name: title, description, inLanguage: 'en',
-    isPartOf: { '@type': 'WebSite', name: 'Dryrun', url: origin + '/' },
+    ...page,
+    mainEntityOfPage: { '@type': 'WebPage', url: page.url, isPartOf: site, breadcrumb },
     ...(code ? { '@type': 'SoftwareSourceCode', programmingLanguage: 'Python', codeSampleType: 'full', text: code }
-      : path === visualizer ? { '@type': 'LearningResource', isAccessibleForFree: true, learningResourceType: 'Worked example' }
-      : path === interview || path === library ? { '@type': 'CollectionPage' }
-      : { '@type': 'WebApplication', applicationCategory: 'EducationalApplication', operatingSystem: 'Any', isAccessibleForFree: true }),
+      : path === visualizer || path.startsWith(roadmap) ? { '@type': 'LearningResource', isAccessibleForFree: true, learningResourceType: 'Worked example' }
+      : application),
   };
 }
 

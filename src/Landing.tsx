@@ -122,7 +122,7 @@ export function Landing({ theme = 'dark', onTheme, onCompiler, onIntent }: {
       </header>
       <div className="landing-intro">
         <h1>See Python in motion.</h1>
-        <p>Write Python, run it, and watch every step. Learn data structures and algorithms with interactive visualizations.</p>
+        <p>Learn data structures and algorithms with Dryrun’s free DSA visualizer. Step through Python code and watch arrays, trees and graphs change.</p>
         <div className="landing-actions">
           <a className="button primary" {...compilerLink}><CodeXml />Start coding</a>
           <a className="button" href={library}><BookOpen />Explore examples</a>
@@ -151,11 +151,11 @@ export function Landing({ theme = 'dark', onTheme, onCompiler, onIntent }: {
         <h2>Common questions</h2>
         <div>
           <details><summary>Can I visualize my own Python code?</summary>
-            <p>Yes. Paste a short program into the <a {...compilerLink}>online Python compiler</a> and select Visualize. Step through the lines and inspect variables, or use Watch for a guided replay.</p></details>
+            <p>Yes. Paste a short program into the <a {...compilerLink}>free online Python compiler</a> and select Visualize. Step through the lines and inspect variables, or use Watch for a guided replay.</p></details>
           <details><summary>How do I get started with DSA?</summary>
             <p>Try <a href={examplePath('Binary search')}>binary search</a> on a sorted list. Change the target, predict the next midpoint, and replay it. Follow the <a href={roadmap}>Python DSA roadmap</a> for the next topic.</p></details>
-          <details><summary>What can I see in the visualizer?</summary>
-            <p>Follow array swaps, graph visits, linked list pointers and recursive calls. The <a href={visualizer}>Python visualizer guide</a> walks through a trace with you.</p></details>
+          <details><summary>How does a DSA code visualizer work?</summary>
+            <p>It connects each line of code to a change in a data structure. In the bubble sort demo above, Python compares 8 and 4. Since 8 is larger, the next line swaps them and the two bars trade places. Try the <a href={visualizer}>binary search walkthrough</a> to see how the search range changes.</p></details>
           <details><summary>Do I need to install Python or sign up?</summary>
             <p>No. Dryrun runs Python in your browser. Your first custom run downloads the Python runtime, and drafts are stored locally in this browser.</p></details>
         </div>

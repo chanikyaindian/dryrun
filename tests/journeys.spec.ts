@@ -4,6 +4,21 @@ import { openWatchOptions } from './watch-helpers';
 
 const runActions = (page: Page) => page.getByRole('complementary', { name: 'Run your Python' });
 
+test('starting the compiler replaces homepage search and social metadata', async ({ page }) => {
+  test.skip(process.env.DRYRUN_PREVIEW !== '1', 'The static page generator runs during production builds.');
+  await page.goto('/');
+  const canonical = page.locator('link[rel="canonical"]');
+  await expect(canonical).toHaveAttribute('href', 'https://dryrun.cool/');
+  await page.getByRole('link', { name: 'Start coding' }).click();
+  const url = 'https://dryrun.cool/python-compiler/';
+  await expect(canonical).toHaveAttribute('href', url);
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', url);
+  await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute('content', await page.title());
+  const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText());
+  expect(schema.url).toBe(url);
+  expect(schema.mainEntityOfPage.breadcrumb.itemListElement.at(-1).item).toBe(url);
+});
+
 test('the landing demo can be stepped and the examples library has its own URL', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');

@@ -6,6 +6,7 @@ import { lessons } from './lessons.ts';
 
 export function StudyLinks() {
   return <nav className="study-links" aria-label="Learning guides">
+    <a href="/">DSA visualizer</a>
     <a href={roadmap}>Python DSA roadmap</a>
     <a href={visualizer}>Python code visualizer</a>
   </nav>;
@@ -23,16 +24,17 @@ export function StudyNote({ sample }: { sample?: ExampleName }) {
       <p>Next up · <a href={examplePath(lesson.next)}>{lesson.next}</a></p>
     </> : <>
       <h2>Run Python and see each step</h2>
-      <p>Write or paste Python code in the online compiler. Choose <strong>Run code</strong> for console output or <strong>Visualize</strong> to follow changes line by line.</p>
+      <p>Write or paste Python code in the editor. Choose <strong>Run code</strong> for console output or <strong>Visualize</strong> to follow changes line by line.</p>
       <details><summary>How do I enter input?</summary>
         <p>Paste this example into the editor, choose Run code, type your name in the console and press Enter. Python reads the value as text.</p>
         <pre><code>{'name = input("Name? ")\nprint("Hello", name)'}</code></pre>
+        <p>Enter <code>Ada</code> and the program prints <code>Hello Ada</code>.</p>
       </details>
       <details><summary>How do I trace a loop or a function?</summary>
         <p>Choose Visualize, then Next step. Open Variables to inspect the current values. For recursion, switch to Call tree to follow nested calls and their returns.</p>
       </details>
       <details><summary>Do I need to install Python?</summary>
-        <p>No. Dryrun loads Python in your browser on the first run. Use small examples for replay because long traces have execution limits.</p>
+        <p>No. Dryrun’s free online compiler downloads Python into your browser on the first run. You can start without an account. Keep programs short for replay because long traces have execution limits.</p>
       </details>
     </>}
     {lesson && <StudyLinks />}
@@ -42,14 +44,14 @@ export function StudyNote({ sample }: { sample?: ExampleName }) {
 export function HomeStudy() {
   return <section className="study-home">
     <h2>How do I start learning DSA in Python?</h2>
-    <p>Start with a list you can trace by hand. Predict the first swap in bubble sort, then choose Watch to check your prediction. When you can explain the swap, change the list and try again.</p>
+    <p>Start with a list you can trace by hand. Predict the first swap in <a href={examplePath('Bubble sort')}>bubble sort</a>, then choose Watch to check your prediction. Try a different list or write your own version in the <a href={compiler}>online Python compiler</a>.</p>
     <StudyLinks />
   </section>;
 }
 
 function TraceGuide() {
   return <>
-    <p>A Python code visualizer shows the line that ran and the values it changed. In Dryrun, you can step backwards, inspect variables and follow recursive calls in a call tree.</p>
+    <p>In a dry run, you follow a program line by line and track how its variables change. Dryrun’s Python code visualizer lets you step forward or backward and check your predictions against the actual values.</p>
     <div className="study-actions"><a className="button primary" href={compiler}>Visualize my Python</a>
       <a className="button neutral" href={examplePath('Binary search') + '#inspect'}>Open a live trace</a></div>
     <h2>How does binary search find 23?</h2>

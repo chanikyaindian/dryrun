@@ -215,9 +215,29 @@ test('published URLs have matching static content, metadata and working internal
     const html = read('dist' + pathname + 'index.html');
     const schema = JSON.parse(html.match(/application\/ld\+json">(.+?)<\/script>/)[1]);
     assert.equal(schema.url, url);
+    const document = schema.mainEntityOfPage ?? schema;
+    const site = pathname === '/' ? schema : document.isPartOf;
+    assert.equal(site['@type'], 'WebSite');
+    assert.equal(site.url, origin + '/');
+    assert.equal(site.name, 'Dryrun');
+    assert.equal(site.alternateName, 'dryrun.cool');
+    if (pathname === '/') {
+      assert.equal(schema.mainEntity['@type'], 'WebApplication');
+    } else {
+      const parent = pathname.startsWith('/problems/') ? '/top-interview-150/' :
+        pathname.match(/^(\/(?:examples|python-dsa)\/).+/)?.[1];
+      const trail = document.breadcrumb.itemListElement;
+      const paths = parent ? ['/', parent, pathname] : ['/', pathname];
+      assert.deepEqual(trail.map(item => item.item), paths.map(path => origin + path));
+      assert.ok(trail.every((item, index) => item.position === index + 1 && item.name));
+    }
     assert.ok(html.includes('rel="canonical" href="' + url + '"'));
     assert.ok(html.includes('property="og:url" content="' + url + '"'));
     assert.ok(html.includes('property="og:image" content="' + origin + '/dryrun-preview.png"'));
+    for (const key of ['title', 'description', 'image', 'image:alt']) {
+      const content = html.split('property="og:' + key + '" content="')[1].split('"')[0];
+      assert.ok(html.includes('name="twitter:' + key + '" content="' + content + '"'), url + ' ' + key);
+    }
     assert.ok(html.includes('Content-Security-Policy'));
     assert.ok(html.includes('<h1>'));
     assert.ok(!html.includes('noindex'));
@@ -237,6 +257,13 @@ test('published URLs have matching static content, metadata and working internal
   const path = read('dist/python-dsa/index.html');
   const landing = read('dist/index.html');
   const library = read('dist/examples/index.html');
+  const compiler = read('dist/python-compiler/index.html');
+  assert.match(landing, /<title>Free DSA Visualizer/i);
+  assert.match(landing, /<summary>[^<]*DSA code visualizer/i);
+  assert.match(landing, /href="\/python-compiler\/"[^>]*>free online Python compiler<\/a>/i);
+  assert.match(compiler, /<title>Free Online Python Compiler/i);
+  assert.match(compiler, /<h1>Free online Python compiler<\/h1>/i);
+  assert.match(compiler, /<meta name="description" content="[^"]*free online compiler/i);
   assert.ok(landing.includes('Interactive bubble sort demo'));
   for (const link of ['/python-compiler/', '/examples/', '/top-interview-150/', '/python-dsa/', '/problems/two-sum/']) {
     assert.ok(landing.includes('href="' + link + '"'), link);
@@ -246,7 +273,7 @@ test('published URLs have matching static content, metadata and working internal
     assert.ok(path.includes('href="' + new URL(url).pathname + '"'), url);
   }
   assert.ok(read('dist/python-visualizer/index.html').includes('/examples/binary-search/#inspect'));
-  assert.ok(read('dist/python-compiler/index.html').includes('How do I enter input?'));
+  assert.ok(compiler.includes('How do I enter input?'));
   assert.equal(titles.size, urls.length);
   assert.equal(descriptions.size, urls.length);
   assert.ok(existsSync('dist/dryrun-preview.png'));

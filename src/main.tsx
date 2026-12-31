@@ -2,7 +2,7 @@ import { applyTheme, ThemeButton } from './ThemeButton';
 import { Component, type ReactNode, type ComponentType, lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { StudyPage, StudyNote } from './Study';
 import { Landing } from './Landing';
-import { roadmap, visualizer, compiler, follow, interview, origin, pages, parseRoute, routeFor, pageSchema, type Mode } from './pages';
+import { roadmap, visualizer, compiler, compilerHeading, follow, interview, origin, pages, parseRoute, routeFor, pageSchema, type Mode } from './pages';
 import { createRoot } from 'react-dom/client';
 import { Group, Panel, Separator, type Layout } from 'react-resizable-panels';
 import { FileOutput, MessageCircleQuestion, Activity, BookOpen, GraduationCap, CircleAlert, CodeXml, ListTree, Maximize, Minimize, Variable, X } from 'lucide-react';
@@ -678,6 +678,7 @@ function App() {
     document.querySelector('meta[name="description"]')?.setAttribute('content', page.description);
     for (const [key, value] of Object.entries({ title: page.title, description: page.description, url: origin + page.path })) {
       document.querySelector('meta[property="og:' + key + '"]')?.setAttribute('content', value);
+      document.querySelector('meta[name="twitter:' + key + '"]')?.setAttribute('content', value);
     }
     const schema = document.querySelector('script[type="application/ld+json"]');
     if (schema) schema.textContent = JSON.stringify(pageSchema(page, problem?.code));
@@ -757,7 +758,7 @@ function App() {
       role={inspectFullscreen ? 'dialog' : undefined} aria-modal={inspectFullscreen || undefined}
       aria-label={inspectFullscreen ? 'Visualize in full screen' : undefined}
       aria-description={inspectFullscreen ? writing ? 'Use the console if your program requests input. Press Escape to leave.' : 'Use the playback controls below the workspace. Press Escape to leave.' : undefined}>
-      <h1 className="sr-only">{writing ? original ? (original.title ?? original.key) + ' in Python' : 'Online Python compiler' : 'Python visualization'}</h1>
+      <h1 className="sr-only">{writing ? original ? (original.title ?? original.key) + ' in Python' : compilerHeading : 'Python visualization'}</h1>
       <div className="workspace-content">
       {inspectFullscreen && commands}
       <Group key={writing ? 'write' : 'inspect'} className="workspace-group" id={writing ? 'write-split' : 'workspace-split'}

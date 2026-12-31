@@ -52,8 +52,12 @@ export function buildPages(out: string) {
     <meta property="og:image" content="${origin}/dryrun-preview.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Dryrun Python compiler and algorithm visualizer">
+    <meta property="og:image:alt" content="Learn DSA with Python on Dryrun. A bar chart shows five array values.">
     <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="${escape(title)}">
+    <meta name="twitter:description" content="${escape(description)}">
+    <meta name="twitter:image" content="${origin}/dryrun-preview.png">
+    <meta name="twitter:image:alt" content="Learn DSA with Python on Dryrun. A bar chart shows five array values.">
     <script type="application/ld+json">${JSON.stringify(data).replaceAll('<', '\\u003c')}</script>`;
     const html = shell.replace(/<meta name="description"[^>]*>\s*<title>.*?<\/title>/, () => head)
       .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);

@@ -10,9 +10,9 @@ export const problems = interviewCatalog.map(([number, name, key, level, group])
   const note = interviewNotes[slug];
   const page = {
     path: problemPath(slug),
-    title: title + ' in Python | Solution & Visualization · Dryrun',
+    title: title + ' | Python Solution · Dryrun',
     heading: title + ' in Python',
-    description: 'Visualize ' + title + ' in Python. ' + note.goal,
+    description: note.goal + ' Trace the Python solution to LeetCode ' + number + ' step by step.',
   };
   return { id: Number(number), title, slug, difficulty: String(level), topic, code, output, ...note, page };
 });
