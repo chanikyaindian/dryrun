@@ -1,4 +1,5 @@
 import { applyTheme, ThemeButton } from './ThemeButton';
+import { startAnalytics, trackPage, trackAction } from './analytics';
 import { Component, type ReactNode, type ComponentType, lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { StudyPage, StudyNote } from './Study';
 import { Landing } from './Landing';
@@ -595,6 +596,7 @@ function App() {
   function runCurrent(destination: RunDestination = writing ? 'output' : 'inspect') {
     if (!source.trim() || pending) return;
     if (destination === 'output') {
+      trackAction('run_code');
       void run(documentSource, null, false, true, true);
       return;
     }
@@ -671,6 +673,7 @@ function App() {
 
   useEffect(() => {
     const page = problem?.page ?? pages.find(entry => entry.path === currentPagePath()) ?? pages[0];
+    trackPage(page, mode);
     const label = writing ? original?.title : replay?.source.title ?? replay?.source.key;
     document.title = inspecting || watching ? (label === myCode ? 'main.py' : label ?? 'Python') +
       (watching ? ' · Watch' : ' · Visualize') + ' · Dryrun' : page.title;
@@ -912,6 +915,11 @@ class AppBoundary extends Component<{ children: ReactNode }> {
 const root = createRoot(document.getElementById('root')!);
 const startApp = () => root.render(<AppBoundary><App /></AppBoundary>);
 const studyPath = currentPagePath();
+startAnalytics();
+if (isLanding() || studyPath.startsWith(roadmap) || studyPath === visualizer) {
+  const url = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (url) trackPage({ path: new URL(url.href).pathname, title: document.title });
+}
 function isLanding() {
   return currentPagePath() === '/' && !/^#(library|interview|write|watch|inspect)(\?|$)/.test(location.hash);
 }

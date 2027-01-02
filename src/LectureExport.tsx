@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { GIFEncoder, quantize, applyPalette } from 'gifenc';
 import { Download, X } from 'lucide-react';
+import { trackAction } from './analytics';
 
 const width = 960, height = 540;
 const limit = 300;
@@ -124,7 +125,7 @@ export default function LectureExport(props: Props) {
       <button className="icon-button" aria-label="Close download" onClick={props.close}><X /></button></header>
     {url ? <>
       <img src={url} alt="Animated preview of the selected replay" />
-      <a className="button primary" download={'Dryrun-' + (props.title.replace(/[^a-z0-9_-]+/gi, '-').slice(0, 60) || 'lesson') + '.gif'} href={url}>
+      <a className="button primary" download={'Dryrun-' + (props.title.replace(/[^a-z0-9_-]+/gi, '-').slice(0, 60) || 'lesson') + '.gif'} href={url} onClick={() => trackAction('export_gif')}>
         <Download />Download GIF</a>
     </> : <form onSubmit={event => { event.preventDefault(); void prepare(); }}>
       <p>Looping GIF · 960 × 540 · {Math.round(2240 / props.speed) / 4}× speed</p>

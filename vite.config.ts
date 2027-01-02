@@ -27,7 +27,11 @@ function securityHeaders(): Plugin {
       response.setHeader('X-Content-Type-Options', 'nosniff');
       response.setHeader('Referrer-Policy', 'no-referrer');
       response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
-      if (pathname.endsWith('/python-runner.html')) {
+      if (pathname === '/analytics.html') {
+        response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        response.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+        response.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      } else if (pathname.endsWith('/python-runner.html')) {
         response.setHeader('X-Robots-Tag', 'noindex, nofollow');
         response.setHeader('Content-Security-Policy', "frame-ancestors 'self'; sandbox allow-scripts");
         response.setHeader('X-Frame-Options', 'SAMEORIGIN');

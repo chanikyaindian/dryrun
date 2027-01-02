@@ -5,6 +5,15 @@ services:
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
     headers:
+      - path: /analytics.html
+        name: Content-Security-Policy
+        value: "frame-ancestors 'self'"
+      - path: /analytics.html
+        name: X-Frame-Options
+        value: SAMEORIGIN
+      - path: /analytics.html
+        name: X-Robots-Tag
+        value: noindex, nofollow
       - path: /*
         name: Strict-Transport-Security
         value: max-age=31536000
